@@ -7,14 +7,14 @@ const MOCK_EXPRESS_SETUP = `
 const __routes = {};
 const __middleware = [];
 
-function express() {
+function __expressFactory() {
   const app = {
     _isMockApp: true,
     use: function(pathOrFn) {
       const fn = arguments[arguments.length - 1];
       if (typeof pathOrFn === 'string' && fn && fn._isMockRouter) {
         // Mount router with prefix
-        const prefix = pathOrFn.replace(/\/$/, '');
+        const prefix = pathOrFn.endsWith('/') ? pathOrFn.slice(0, -1) : pathOrFn;
         Object.keys(fn._routes).forEach(key => {
           const [m, p] = key.split('|||');
           __routes[m + '|||' + prefix + p] = fn._routes[key];
@@ -33,9 +33,9 @@ function express() {
   };
   return app;
 }
-express.json = function() { return function(r,rs,n){ if(n)n(); }; };
-express.urlencoded = function() { return function(r,rs,n){ if(n)n(); }; };
-express.Router = function() {
+__expressFactory.json = function() { return function(r,rs,n){ if(n)n(); }; };
+__expressFactory.urlencoded = function() { return function(r,rs,n){ if(n)n(); }; };
+__expressFactory.Router = function() {
   const r = { _isMockRouter: true, _routes: {} };
   r.get    = function(p,...h){ r._routes['GET|||'+p]    = h[h.length-1]; return r; };
   r.post   = function(p,...h){ r._routes['POST|||'+p]   = h[h.length-1]; return r; };
@@ -45,7 +45,7 @@ express.Router = function() {
   return r;
 };
 const require = function(mod) {
-  if (mod === 'express') return express;
+  if (mod === 'express') return __expressFactory;
   if (mod === 'path') return { join: (...a) => a.join('/'), resolve: (...a) => '/'+a.join('/') };
   throw new Error('Module "' + mod + '" unavailable in sandbox. Only "express" is supported.');
 };

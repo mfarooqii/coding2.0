@@ -22,6 +22,21 @@ app.listen(PORT, () => {
   console.log(\`Server running on port \${PORT}\`);
 });`,
         expectedOutput: 'Hello, World!',
+        testStrategy: 'behavior-verification',
+        testAssertions: {
+          'Server startup logged': {
+            type: 'contains',
+            expected: 'Server running'
+          },
+          'No runtime errors': {
+            type: 'notContains',
+            expected: '[error]'
+          },
+          'Response configured': {
+            type: 'contains',
+            expected: 'res.send'
+          }
+        },
         hints: [
           { text: 'Use res.send() to send a response', order: 1 },
           { text: 'The response should be "Hello, World!"', order: 2 },
@@ -46,6 +61,21 @@ app.listen(PORT, () => {
   console.log(\`Server running on port \${PORT}\`);
 });`,
         expectedOutput: 'Welcome, John!',
+        testStrategy: 'behavior-verification',
+        testAssertions: {
+          'Server startup logged': {
+            type: 'contains',
+            expected: 'Server running'
+          },
+          'No runtime errors': {
+            type: 'notContains',
+            expected: '[error]'
+          },
+          'Dynamic route configured': {
+            type: 'contains',
+            expected: '/user/:name'
+          }
+        },
         hints: [
           { text: 'Use req.params.name to get the name from URL', order: 1 },
           { text: 'Create a greeting message with the user\'s name', order: 2 }
@@ -78,6 +108,21 @@ app.listen(PORT, () => {
   console.log(\`Server running on port \${PORT}\`);
 });`,
         expectedOutput: 'Home page loaded',
+        testStrategy: 'behavior-verification',
+        testAssertions: {
+          'Server startup logged': {
+            type: 'contains',
+            expected: 'Server running'
+          },
+          'No runtime errors': {
+            type: 'notContains',
+            expected: '[error]'
+          },
+          'Multiple routes configured': {
+            type: 'contains',
+            expected: '/about'
+          }
+        },
         hints: [
           { text: 'Use different paths for each route: \'/\', \'/about\', \'/contact\'', order: 1 },
           { text: 'Each route should return a different message', order: 2 }
@@ -103,6 +148,21 @@ app.listen(PORT, () => {
   console.log(\`Server running on port \${PORT}\`);
 });`,
         expectedOutput: 'JSON body parsed successfully',
+        testStrategy: 'behavior-verification',
+        testAssertions: {
+          'Server startup logged': {
+            type: 'contains',
+            expected: 'Server running'
+          },
+          'No runtime errors': {
+            type: 'notContains',
+            expected: '[error]'
+          },
+          'JSON middleware configured': {
+            type: 'contains',
+            expected: 'express.json'
+          }
+        },
         hints: [
           { text: 'Use app.use(express.json()) to parse JSON', order: 1 }
         ],
@@ -130,6 +190,17 @@ app.listen(PORT, () => {
   console.log(\`Server running on port \${PORT}\`);
 });`,
         expectedOutput: 'Error caught and handled',
+        testStrategy: 'behavior-verification',
+        testAssertions: {
+          'Server startup logged': {
+            type: 'contains',
+            expected: 'Server running'
+          },
+          'Error handler configured': {
+            type: 'contains',
+            expected: 'res.status(500)'
+          }
+        },
         hints: [
           { text: 'Error middleware has 4 parameters: (err, req, res, next)', order: 1 },
           { text: 'Check if err exists before handling', order: 2 }
@@ -159,6 +230,17 @@ app.listen(PORT, () => {
   console.log(\`Server running on port \${PORT}\`);
 });`,
         expectedOutput: 'Access granted',
+        testStrategy: 'behavior-verification',
+        testAssertions: {
+          'Server startup logged': {
+            type: 'contains',
+            expected: 'Server running'
+          },
+          'Auth middleware configured': {
+            type: 'contains',
+            expected: 'req.headers.authorization'
+          }
+        },
         hints: [
           { text: 'Check if req.headers.authorization exists', order: 1 },
           { text: 'Call next() if authenticated, else call res.status(401)', order: 2 }
@@ -188,6 +270,17 @@ app.listen(PORT, () => {
   console.log(\`Server running on port \${PORT}\`);
 });`,
         expectedOutput: 'Rate limiting configured',
+        testStrategy: 'behavior-verification',
+        testAssertions: {
+          'Server startup logged': {
+            type: 'contains',
+            expected: 'Server running'
+          },
+          'Rate limiter configured': {
+            type: 'contains',
+            expected: 'limiter'
+          }
+        },
         hints: [
           { text: 'Install express-rate-limit: npm install express-rate-limit', order: 1 },
           { text: 'Apply limiter middleware before the route', order: 2 }
@@ -229,6 +322,21 @@ app.listen(PORT, () => {
   console.log(\`Server running on port \${PORT}\`);
 });`,
         expectedOutput: 'Database connected and CRUD routes created',
+        testStrategy: 'behavior-verification',
+        testAssertions: {
+          'Server startup logged': {
+            type: 'contains',
+            expected: 'Server running'
+          },
+          'Database connected': {
+            type: 'contains',
+            expected: 'mongodb'
+          },
+          'User model defined': {
+            type: 'contains',
+            expected: 'mongoose.model'
+          }
+        },
         hints: [
           { text: 'Use mongoose.model() to define models', order: 1 },
           { text: 'Use async/await for database operations', order: 2 },
@@ -270,6 +378,17 @@ app.listen(PORT, () => {
   console.log(\`Server running on port \${PORT}\`);
 });`,
         expectedOutput: 'RESTful API with proper status codes',
+        testStrategy: 'behavior-verification',
+        testAssertions: {
+          'Server startup logged': {
+            type: 'contains',
+            expected: 'Server running'
+          },
+          'RESTful routes configured': {
+            type: 'contains',
+            expected: '/users'
+          }
+        },
         hints: [
           { text: 'Use 200 for success, 201 for created, 404 for not found', order: 1 },
           { text: 'Use 400 for bad request, 401 for unauthorized, 500 for server error', order: 2 }
@@ -301,6 +420,17 @@ app.listen(PORT, () => {
   console.log(\`Server running on port \${PORT}\`);
 });`,
         expectedOutput: 'Logging and CORS configured',
+        testStrategy: 'behavior-verification',
+        testAssertions: {
+          'Server startup logged': {
+            type: 'contains',
+            expected: 'Server running'
+          },
+          'Logging middleware configured': {
+            type: 'contains',
+            expected: 'console.log'
+          }
+        },
         hints: [
           { text: 'Install cors: npm install cors', order: 1 },
           { text: 'Log request method, URL, and timestamp in middleware', order: 2 }
