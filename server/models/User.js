@@ -1,0 +1,46 @@
+const mongoose = require('mongoose');
+
+const UserSchema = new mongoose.Schema({
+  username: {
+    type: String,
+    required: true,
+    unique: true,
+    trim: true
+  },
+  email: {
+    type: String,
+    required: true,
+    unique: true,
+    lowercase: true,
+    trim: true
+  },
+  password: {
+    type: String,
+    required: true
+  },
+  progress: {
+    currentCourse: {
+      type: String,
+      default: null
+    },
+    completedExercises: [
+      {
+        courseId: String,
+        exerciseId: String,
+        completedAt: Date
+      }
+    ],
+    currentExercise: {
+      courseId: String,
+      exerciseId: String,
+      attempts: Number,
+      lastAttempted: Date
+    }
+  },
+  createdAt: {
+    type: Date,
+    default: Date.now
+  }
+});
+
+module.exports = mongoose.model('User', UserSchema);
