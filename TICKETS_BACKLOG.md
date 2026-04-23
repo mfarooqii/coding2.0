@@ -35,7 +35,7 @@
 | Ticket | Status | Next action |
 |--------|--------|------------|
 | T1 — Complete Express.js | 🔶 Open (Ch1–Ch10 exist, gaps remain) | Start with ex-11-1 SAML |
-| T2 — Complete JavaScript | 🔴 Not started | Start after T1 is done |
+| T2 — Complete JavaScript | 🔄 In Progress (Session 6) | Add Ch7 Modules (js-7-1 to js-7-4) |
 | T3 — Angular Course | 🔴 Not started | Start after T2 is done |
 
 ---
@@ -67,8 +67,8 @@ Round out the Express.js course to full senior-level coverage. Currently 10 chap
 ### What's Missing
 
 **Ch3 is thin (2 exercises) — needs REST/CRUD depth:**
-- `ex-3-3`: Nested resources (`GET /users/:userId/posts`)
-- `ex-3-4`: Bulk operations (`POST /users/bulk`, `DELETE /users/bulk`)
+- **DONE** `ex-3-3`: Nested resources (`GET /users/:userId/posts`)
+- **DONE** `ex-3-4`: Bulk operations (`POST /users/bulk`, `DELETE /users/bulk`)
 
 **Missing: Ch11 — SAML Basics** (required by original course brief)
 - `ex-11-1`: SAML assertion structure — parse a mock SAML XML response, extract NameID

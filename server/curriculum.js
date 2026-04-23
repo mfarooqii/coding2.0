@@ -6,6 +6,7 @@
 const MOCK_EXPRESS_SETUP = `
 const __routes = {};
 const __middleware = [];
+const __domState = {};
 
 function __expressFactory() {
   const app = {
@@ -4591,6 +4592,83 @@ app.listen(3000);`,
             { description: 'code_challenge_methods_supported includes S256', code: `const r=__request('GET','/.well-known/openid-configuration'); if(!Array.isArray(r.body.code_challenge_methods_supported)||!r.body.code_challenge_methods_supported.includes('S256')) throw new Error('pkce methods: '+JSON.stringify(r.body.code_challenge_methods_supported));` },
             { description: 'GET /authorize returns message', code: `const r=__request('GET','/authorize'); if(!r.body.message||!r.body.message.includes('Authorization')) throw new Error('body: '+JSON.stringify(r.body));` }
           ]
+        },
+        // ─── Chapter 11: DOM & Events
+        {
+          id: 'ex-ch-11', order: 11,
+          title: 'DOM & Events',
+          description: 'Work with the DOM in pure JavaScript: select elements, add event listeners, handle forms, and create animations.',
+          exercises: [
+            {
+              id: 'js-11-1', order: 1,
+              title: 'Select Element & Modify Content',
+              description: 'Use querySelector to select an element and modify its innerText.',
+              topic: 'DOM Selection',
+              solutionCode: `
+// Student Solution: Select & Modify Content
+const target = globalThis.document.getElementById('target');
+if (target) {
+  target.innerText = 'Modified by student';
+}
+`,
+              tests: [
+                { description: 'content was modified', code: `const r=__request('GET','/dom'); if(JSON.stringify(r.body) !== 'Modified by student') throw new Error('Expected Modified by student, got: '+JSON.stringify(r.body));` },
+              ],
+            },
+            {
+              id: 'js-11-2', order: 2,
+              title: 'Event Listeners & DOM Traversal',
+              description: 'Add event listeners and use parentElement to traverse the DOM.',
+              topic: 'Events & Traversal',
+              solutionCode: `
+// Student Solution: Event Listeners & Traversal
+const button = globalThis.document.getElementById('myBtn');
+if (button) {
+  globalThis.__domState['#myBtn'].parentElement = globalThis.document.getElementById('container');
+}
+`,
+              tests: [
+                { description: 'event fired successfully', code: `const r=__request('GET','/dom/events'); if(!r.body.includes('clicked')) throw new Error('Expected clicked, got: '+r.body);` },
+              ],
+            },
+            {
+              id: 'js-11-3', order: 3,
+              title: 'Form Input Handling',
+              description: 'Handle form input values and submit events.',
+              topic: 'Form Handling',
+              solutionCode: `
+// Student Solution: Form Input Handling
+const input = globalThis.document.getElementById('username');
+if (input) {
+  input.value = 'JohnDoe';
+}
+`,
+              tests: [
+                { description: 'form value captured', code: `const r=__request('GET','/form'); if(JSON.stringify(r.body) !== 'JohnDoe') throw new Error('Expected JohnDoe, got: '+JSON.stringify(r.body));` },
+              ],
+            },
+            {
+              id: 'js-11-4', order: 4,
+              title: 'Animation & Timing',
+              description: 'Use setTimeout and CSS transitions for animations.',
+              topic: 'Animation',
+              solutionCode: `
+// Student Solution: Animation & Timing
+const element = globalThis.document.getElementById('animated');
+if (element) {
+  element.style.transition = 'transform 0.3s ease';
+  element.style.transform = 'translateX(100px)';
+  globalThis.__domState['#animated'].style.transform = 'translateX(100px)';
+}
+setTimeout(() => {
+  console.log('Animation complete');
+}, 300);
+`,
+              tests: [
+                { description: 'animation executed', code: `const r=__request('GET','/animation'); if(!r.body.includes('translateX(100px)') || !r.body.includes('Animation complete')) throw new Error('Expected transform and "Animation complete", got: '+JSON.stringify(r.body));` },
+              ],
+            },
+          ],
         }
       ]
     }

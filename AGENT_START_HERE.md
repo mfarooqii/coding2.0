@@ -119,10 +119,10 @@ If you discover something that should be in the docs (new pitfall, new pattern, 
 
 | Item | Status |
 |------|--------|
-| JavaScript Mastery course | 🔶 Partial — 6 chapters, 25 exercises |
+| JavaScript Mastery course | 🔶 Partial — 11 chapters (6 JS + 5 Express), 35 exercises |
 | Express.js Mastery course | 🔶 Partial — 10 chapters, ~37 exercises |
 | Angular course | 🔴 Not started |
-| Smoke tests | ✅ 112/112 passing (last verified: Session 4) |
+| Smoke tests | ✅ 113/113 passing (last verified: Session 6) |
 | Unblock All feature | ✅ Done (Session 5) |
 
 ### Planned work (from `TICKETS_BACKLOG.md`):
@@ -130,7 +130,7 @@ If you discover something that should be in the docs (new pitfall, new pattern, 
 | Ticket | Status | Summary |
 |--------|--------|---------|
 | **T1 — Complete Express.js** | 🔶 In Progress | Add Ch11 SAML, Ch12 Testing, Ch13 Real-Time, Ch14 DB Patterns |
-| **T2 — Complete JavaScript** | 🔴 Not started | Add Ch7–Ch11 (Modules, Regex, Design Patterns, Performance, Senior Mindset) |
+| **T2 — Complete JavaScript** | 🔶 In Progress | Ch7–Ch11 exercises: Ch11 DOM & Events added |
 | **T3 — Angular Course** | 🔴 Not started | Brand new course, 10 chapters, 43 exercises |
 
 ---
