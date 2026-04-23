@@ -48,6 +48,8 @@ async function runTests(exercise, userCode) {
     setInterval: () => 0,
     clearTimeout:  () => {},
     clearInterval: () => {},
+    // Safe process mock – exposes env and uptime for config/health exercises
+    process: { env: {}, uptime: () => 0 },
   };
 
   const context = vm.createContext(sandbox);

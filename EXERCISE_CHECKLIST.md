@@ -50,7 +50,7 @@ Smoke tests are the final gate before a ticket is considered done:
 
 1. Open `ticket.md` — fill in the exercise ID(s) being added/modified
 2. Run smoke tests: `cd server && npm test`
-3. All **52+ checks** must pass (number grows as exercises are added)
+3. All **92+ checks** must pass (number grows as exercises are added)
 4. Mark the `## Smoke Test Checklist` section in `ticket.md` as complete
 5. Done ✅
 
@@ -94,7 +94,20 @@ Smoke tests are the final gate before a ticket is considered done:
 
 ## Current exercise coverage
 
-| Course | Exercises |
-|--------|-----------|
-| JavaScript Mastery | js-1-1, js-1-2, js-1-3, js-2-1, js-2-2, js-2-3, js-2-4, js-3-1, js-3-2, js-3-3, js-4-1, js-4-2, js-4-3, js-5-1, js-5-2 |
-| Express.js Mastery | ex-1-1, ex-1-2, ex-1-3, ex-1-4, ex-2-1, ex-2-2, ex-2-3, ex-3-1, ex-3-2, ex-4-1, ex-4-2 |
+| Course | Chapter | Exercises |
+|--------|---------|-----------|
+| JavaScript Mastery | Ch1: Variables, Types & Scope | js-1-1, js-1-2, js-1-3 |
+| JavaScript Mastery | Ch2: Functions & Closures | js-2-1, js-2-2, js-2-3, js-2-4 |
+| JavaScript Mastery | Ch3: Arrays, Objects & Functional Patterns | js-3-1, js-3-2, js-3-3 |
+| JavaScript Mastery | Ch4: Async JavaScript | js-4-1, js-4-2, js-4-3 |
+| JavaScript Mastery | Ch5: Classes, OOP & Modern Patterns | js-5-1, js-5-2 |
+| JavaScript Mastery | Ch6: Error Handling & Debugging | js-6-1, js-6-2, js-6-3, js-6-4 |
+| Express.js Mastery | Ch1: Express Basics & Routing | ex-1-1, ex-1-2, ex-1-3, ex-1-4 |
+| Express.js Mastery | Ch2: Middleware | ex-2-1, ex-2-2, ex-2-3 |
+| Express.js Mastery | Ch3: REST API Design | ex-3-1, ex-3-2 |
+| Express.js Mastery | Ch4: Real-World Patterns | ex-4-1, ex-4-2 |
+| Express.js Mastery | Ch5: Authentication & Security | ex-5-1, ex-5-2, ex-5-3, ex-5-4, ex-5-5, ex-5-6 |
+| Express.js Mastery | Ch6: API Design Excellence | ex-6-1, ex-6-2, ex-6-3, ex-6-4, ex-6-5 |
+| Express.js Mastery | Ch7: Production Patterns | ex-7-1, ex-7-2, ex-7-3, ex-7-4, ex-7-5 |
+
+**Total: 46 exercises — 92 smoke test checks (ACCEPT + REJECT each)**

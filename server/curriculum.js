@@ -61,10 +61,54 @@ __expressFactory.Router = function() {
   };
   return r;
 };
+// ── Mock jsonwebtoken (uses btoa/atob from sandbox globals) ────────────────
+const __jwtMock = {
+  sign: function(payload, secret, options) {
+    const h = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+    const expiresIn = options && options.expiresIn;
+    const exp = expiresIn
+      ? Math.floor(Date.now()/1000) + (
+          typeof expiresIn === 'string'
+            ? (expiresIn.endsWith('d') ? parseInt(expiresIn)*86400
+              : expiresIn.endsWith('h') ? parseInt(expiresIn)*3600
+              : expiresIn.endsWith('m') ? parseInt(expiresIn)*60
+              : parseInt(expiresIn))
+            : expiresIn)
+      : Math.floor(Date.now()/1000) + 3600;
+    const p = btoa(JSON.stringify(Object.assign({}, payload, { iat: Math.floor(Date.now()/1000), exp: exp })));
+    const s = btoa(h + '.' + p + '.' + secret);
+    return h + '.' + p + '.' + s;
+  },
+  verify: function(token, secret) {
+    const parts = token.split('.');
+    if (parts.length !== 3) { const e = new Error('jwt malformed'); e.name = 'JsonWebTokenError'; throw e; }
+    const [h, p, s] = parts;
+    if (btoa(h + '.' + p + '.' + secret) !== s) { const e = new Error('invalid signature'); e.name = 'JsonWebTokenError'; throw e; }
+    const payload = JSON.parse(atob(p));
+    if (payload.exp && Math.floor(Date.now()/1000) > payload.exp) { const e = new Error('jwt expired'); e.name = 'TokenExpiredError'; throw e; }
+    return payload;
+  },
+  decode: function(token) {
+    try { const parts = token.split('.'); return parts.length === 3 ? JSON.parse(atob(parts[1])) : null; } catch(e) { return null; }
+  }
+};
+// ── Mock bcryptjs (async, deterministic: hash = "$2b$<rounds>$<btoa(pass)>") ─
+const __bcryptMock = {
+  hash: function(password, saltRounds) { return Promise.resolve('$2b$' + saltRounds + '$' + btoa(password)); },
+  compare: function(password, hash) {
+    const valid = hash.startsWith('$2b$') && hash.endsWith('$' + btoa(password));
+    return Promise.resolve(valid);
+  },
+  hashSync: function(password, saltRounds) { return '$2b$' + saltRounds + '$' + btoa(password); },
+  compareSync: function(password, hash) { return hash.startsWith('$2b$') && hash.endsWith('$' + btoa(password)); },
+  genSalt: function(rounds) { return Promise.resolve('$2b$' + (rounds||12) + '$testsalt'); }
+};
 const require = function(mod) {
   if (mod === 'express') return __expressFactory;
   if (mod === 'path') return { join: (...a) => a.join('/'), resolve: (...a) => '/'+a.join('/') };
-  throw new Error('Module "' + mod + '" unavailable in sandbox. Only "express" is supported.');
+  if (mod === 'jsonwebtoken') return __jwtMock;
+  if (mod === 'bcryptjs' || mod === 'bcrypt') return __bcryptMock;
+  throw new Error('Module "' + mod + '" unavailable in sandbox. Supported: "express", "path", "jsonwebtoken", "bcryptjs".');
 };
 
 function __matchPath(pattern, actual) {
@@ -94,12 +138,18 @@ function __findRoute(method, path) {
 function __makeCtx(method, path, params, options) {
   const headers = (options && options.headers) || {};
   let body = null, status = 200;
+  const _resHeaders = {};
   const res = {
     _status: 200,
     status: function(c) { this._status = c; return this; },
     json:   function(d) { body = d; status = this._status; return this; },
     send:   function(d) { body = d; status = this._status; return this; },
-    set:    function()  { return this; },
+    set:    function(k, v) {
+      if (typeof k === 'object') { Object.assign(_resHeaders, Object.fromEntries(Object.entries(k).map(([a,b])=>[a.toLowerCase(),b]))); }
+      else if (k) { _resHeaders[k.toLowerCase()] = v; }
+      return this;
+    },
+    header: function(k, v) { return this.set(k, v); },
     redirect: function(url) { status = 302; body = url; return this; },
     end:    function(d) { if (d !== undefined) body = d; status = this._status; return this; }
   };
@@ -110,19 +160,21 @@ function __makeCtx(method, path, params, options) {
     headers: headers,
     ip:      headers['x-forwarded-for'] || headers['x-real-ip'] || '127.0.0.1'
   };
-  return { req, res, result: function() { return { status: status, body: body }; } };
+  return { req, res, result: function() { return { status: status, body: body, headers: _resHeaders }; } };
 }
 
 // Synchronous request simulator.
 // Runs full middleware + route handler chain. Skips 4-param (error) handlers in
 // normal flow; on next(err) or a thrown error, hands off to the first error handler.
+// Global middleware always runs first — even if no matching route (e.g. OPTIONS preflight).
 function __request(method, path, options) {
   method = method.toUpperCase();
   const route = __findRoute(method, path);
-  if (!route) return { status: 404, body: { error: 'No route: ' + method + ' ' + path } };
-  const ctx = __makeCtx(method, path, route.params, options);
-  const normal = __middleware.filter(h => h.length < 4).concat(route.handlers.filter(h => h.length < 4));
-  const errors = __middleware.filter(h => h.length >= 4).concat(route.handlers.filter(h => h.length >= 4));
+  const ctx = __makeCtx(method, path, route ? route.params : {}, options);
+  const fallback404 = function(req, res) { res.status(404).json({ error: 'No route: ' + method + ' ' + path }); };
+  const routeHandlers = route ? route.handlers.filter(h => h.length < 4) : [fallback404];
+  const normal = __middleware.filter(h => h.length < 4).concat(routeHandlers);
+  const errors = __middleware.filter(h => h.length >= 4).concat(route ? route.handlers.filter(h => h.length >= 4) : []);
   let caught = null, i = 0;
   function next(err) {
     if (err) { caught = err; return; }
@@ -139,13 +191,15 @@ function __request(method, path, options) {
 // Async request simulator — use for exercises that involve async route handlers
 // (e.g. asyncHandler wrappers). Awaits each handler so Promise-based errors are
 // caught and forwarded to error middleware correctly.
+// Global middleware always runs first — even if no matching route.
 async function __requestAsync(method, path, options) {
   method = method.toUpperCase();
   const route = __findRoute(method, path);
-  if (!route) return { status: 404, body: { error: 'No route: ' + method + ' ' + path } };
-  const ctx = __makeCtx(method, path, route.params, options);
-  const normal = __middleware.filter(h => h.length < 4).concat(route.handlers.filter(h => h.length < 4));
-  const errors = __middleware.filter(h => h.length >= 4).concat(route.handlers.filter(h => h.length >= 4));
+  const ctx = __makeCtx(method, path, route ? route.params : {}, options);
+  const fallback404 = function(req, res) { res.status(404).json({ error: 'No route: ' + method + ' ' + path }); };
+  const routeHandlers = route ? route.handlers.filter(h => h.length < 4) : [fallback404];
+  const normal = __middleware.filter(h => h.length < 4).concat(routeHandlers);
+  const errors = __middleware.filter(h => h.length >= 4).concat(route ? route.handlers.filter(h => h.length >= 4) : []);
   let caught = null;
   for (const fn of normal) {
     const out = await new Promise(function(resolve) {
@@ -1133,6 +1187,288 @@ function makePrivate(obj, ...privateKeys) {
           ]
         }
       ]
+    },
+
+    // ─── CHAPTER 6 ───────────────────────────────────────────
+    {
+      id: 'js-ch-6', order: 6,
+      title: 'Error Handling & Debugging',
+      description: 'Senior devs treat errors as first-class citizens. Learn to build a proper error hierarchy, write defensive async code, and debug like a detective.',
+      exercises: [
+        {
+          id: 'js-6-1', order: 1,
+          title: 'Custom Error Classes',
+          description: 'Production Node.js apps use custom error classes to carry status codes, structured details, and names — making error handling predictable across the entire codebase.',
+          instructions: `Build a production-grade error class hierarchy:
+
+1. \`AppError(message, statusCode = 500)\` — base class. Must be \`instanceof Error\`, have \`.name = 'AppError'\`, and expose \`.statusCode\`.
+2. \`NotFoundError(message)\` — extends AppError with statusCode 404, name 'NotFoundError'
+3. \`ValidationError(message, details = [])\` — extends AppError with statusCode 400, name 'ValidationError', and a \`.details\` array
+4. \`UnauthorizedError(message)\` — extends AppError with statusCode 401, name 'UnauthorizedError'
+
+**Why this matters:** When every thrown error has a \`.statusCode\`, your global error handler can do \`res.status(err.statusCode)\` — no switch/if chains needed.`,
+          initialCode: `class AppError extends Error {
+  constructor(message, statusCode = 500) {
+    // Call Error constructor with message
+    // Set this.name and this.statusCode
+  }
+}
+
+class NotFoundError extends AppError {
+  constructor(message) {
+    // statusCode 404
+  }
+}
+
+class ValidationError extends AppError {
+  constructor(message, details = []) {
+    // statusCode 400, store details array
+  }
+}
+
+class UnauthorizedError extends AppError {
+  constructor(message) {
+    // statusCode 401
+  }
+}`,
+          hints: [
+            'Call super(message) first in each subclass, then set this.name and this.statusCode',
+            'this.name = \'AppError\' — setting this after super() overwrites the default Error name',
+            'NotFoundError: super(message, 404) then this.name = \'NotFoundError\'',
+            'ValidationError: this.details = details after calling super',
+          ],
+          solution: `class AppError extends Error {
+  constructor(message, statusCode = 500) {
+    super(message);
+    this.name = 'AppError';
+    this.statusCode = statusCode;
+  }
+}
+
+class NotFoundError extends AppError {
+  constructor(message) {
+    super(message, 404);
+    this.name = 'NotFoundError';
+  }
+}
+
+class ValidationError extends AppError {
+  constructor(message, details = []) {
+    super(message, 400);
+    this.name = 'ValidationError';
+    this.details = details;
+  }
+}
+
+class UnauthorizedError extends AppError {
+  constructor(message) {
+    super(message, 401);
+    this.name = 'UnauthorizedError';
+  }
+}`,
+          testMode: 'sync',
+          tests: [
+            { description: 'AppError has correct properties', code: `const e=new AppError('oops'); if(!(e instanceof Error)) throw new Error('must be instanceof Error'); if(e.statusCode!==500) throw new Error('default statusCode 500, got '+e.statusCode); if(e.message!=='oops') throw new Error('message: '+e.message);` },
+            { description: 'NotFoundError: statusCode 404, instanceof chain', code: `const e=new NotFoundError('User not found'); if(e.statusCode!==404) throw new Error('statusCode: '+e.statusCode); if(!(e instanceof AppError)) throw new Error('must be instanceof AppError'); if(!(e instanceof Error)) throw new Error('must be instanceof Error'); if(e.name!=='NotFoundError') throw new Error('name: '+e.name);` },
+            { description: 'ValidationError carries details array', code: `const d=[{field:'email',msg:'required'}]; const e=new ValidationError('Invalid',d); if(e.statusCode!==400) throw new Error('statusCode: '+e.statusCode); if(!Array.isArray(e.details)) throw new Error('details must be array'); if(e.details[0].field!=='email') throw new Error('details: '+JSON.stringify(e.details));` },
+            { description: 'UnauthorizedError statusCode 401', code: `const e=new UnauthorizedError('Expired'); if(e.statusCode!==401) throw new Error('statusCode: '+e.statusCode); if(e.name!=='UnauthorizedError') throw new Error('name: '+e.name);` },
+            { description: 'instanceof checks work in catch blocks', code: `function doThrow(){throw new NotFoundError('missing');} let caught; try{doThrow();}catch(e){caught=e;} if(!(caught instanceof NotFoundError)) throw new Error('not NotFoundError'); if(caught.statusCode!==404) throw new Error('statusCode in catch: '+caught.statusCode);` }
+          ]
+        },
+        {
+          id: 'js-6-2', order: 2,
+          title: 'Async Patterns & Error Recovery',
+          description: 'Promise combinators unlock patterns you\'ll use in every real API: parallel fetching, partial failure handling, timeouts, and retries.',
+          instructions: `Implement these async utilities:
+
+1. \`fetchAll(items, asyncFn)\` — calls asyncFn on all items in parallel, resolves with array of results, **rejects immediately** if any call fails (like Promise.all)
+2. \`fetchSafe(items, asyncFn)\` — calls all in parallel but **never rejects**; returns \`{ results: [...], errors: [...] }\` — results[i] is the value or null, errors[i] is the Error or null
+3. \`withTimeout(promise, ms, message = 'Timeout')\` — races the promise against a rejection after ms milliseconds
+4. \`retry(asyncFn, times = 3)\` — calls asyncFn, retries up to \`times\` times on failure, returns first success or throws the last error`,
+          initialCode: `// 1. Parallel — fail fast (like Promise.all)
+async function fetchAll(items, asyncFn) {
+}
+
+// 2. Parallel — collect successes and errors
+async function fetchSafe(items, asyncFn) {
+  // returns { results: [...], errors: [...] }
+}
+
+// 3. Add a timeout to any promise
+async function withTimeout(promise, ms, message = 'Timeout') {
+}
+
+// 4. Retry on failure
+async function retry(asyncFn, times = 3) {
+}`,
+          hints: [
+            'fetchAll: return Promise.all(items.map(item => asyncFn(item)))',
+            'fetchSafe: use Promise.allSettled, then map — fulfilled → value in results, null in errors; rejected → null in results, reason in errors',
+            'withTimeout: Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error(message)), ms))])',
+            'retry: loop up to times; try { return await asyncFn() } catch(e) { lastError = e }; after loop throw lastError',
+          ],
+          solution: `async function fetchAll(items, asyncFn) {
+  return Promise.all(items.map(item => asyncFn(item)));
+}
+
+async function fetchSafe(items, asyncFn) {
+  const settled = await Promise.allSettled(items.map(item => asyncFn(item)));
+  const results = [], errors = [];
+  for (const r of settled) {
+    results.push(r.status === 'fulfilled' ? r.value : null);
+    errors.push(r.status === 'rejected' ? r.reason : null);
+  }
+  return { results, errors };
+}
+
+async function withTimeout(promise, ms, message = 'Timeout') {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(message)), ms))
+  ]);
+}
+
+async function retry(asyncFn, times = 3) {
+  let lastError;
+  for (let i = 0; i < times; i++) {
+    try { return await asyncFn(); } catch (e) { lastError = e; }
+  }
+  throw lastError;
+}`,
+          testMode: 'async',
+          tests: [
+            { description: 'fetchAll resolves all in parallel', code: `const r=await fetchAll([1,2,3],async x=>x*2); if(JSON.stringify(r)!=='[2,4,6]') throw new Error(JSON.stringify(r));` },
+            { description: 'fetchAll rejects on any failure', code: `let threw=false; try{await fetchAll([1,2,3],async x=>{if(x===2)throw new Error('fail');return x;});}catch(e){threw=true;} if(!threw) throw new Error('should have rejected');` },
+            { description: 'fetchSafe collects successes and errors separately', code: `const {results,errors}=await fetchSafe([1,2,3],async x=>{if(x===2)throw new Error('bad');return x*10;}); if(results[0]!==10) throw new Error('results[0]: '+results[0]); if(results[1]!==null) throw new Error('failed item should be null'); if(!errors[1]) throw new Error('errors[1] should have error'); if(errors[0]!==null) throw new Error('success errors[0] should be null');` },
+            { description: 'withTimeout rejects slow promises', code: `let threw=false; try{await withTimeout(new Promise(()=>{}),10);}catch(e){threw=true; if(!e.message.toLowerCase().includes('timeout')) throw new Error('wrong message: '+e.message);} if(!threw) throw new Error('should have timed out');` },
+            { description: 'retry succeeds after failures', code: `let calls=0; const flaky=async()=>{calls++;if(calls<3)throw new Error('not yet');return 'ok';}; const r=await retry(flaky,3); if(r!=='ok') throw new Error('result: '+r); if(calls!==3) throw new Error('calls: '+calls);` },
+            { description: 'retry throws after exhausting attempts', code: `let threw=false; try{await retry(async()=>{throw new Error('always');},2);}catch(e){threw=true;} if(!threw) throw new Error('should throw after exhausting retries');` }
+          ]
+        },
+        {
+          id: 'js-6-3', order: 3,
+          title: 'Generators & Iterators',
+          description: 'Generators let you produce values lazily — one at a time, on demand. They\'re the foundation of Node.js streams, async iteration, and any pattern that deals with sequences too large to hold in memory.',
+          instructions: `Build these generator functions:
+
+1. \`range(start, end, step = 1)\` — yields integers from start up to (not including) end. Must work with spread \`[...range(0,5)]\` and \`for...of\`.
+2. \`paginate(items, pageSize)\` — yields arrays (pages) of up to pageSize items until all items are yielded
+3. \`take(iterable, n)\` — yields the first n values from ANY iterable: array, Set, another generator`,
+          initialCode: `// 1. Numeric range generator
+function* range(start, end, step = 1) {
+}
+
+// 2. Paginate array into chunks
+function* paginate(items, pageSize) {
+}
+
+// 3. Take first n values from any iterable
+function* take(iterable, n) {
+}`,
+          hints: [
+            'range: let i = start; while (i < end) { yield i; i += step; }',
+            'paginate: loop with i = 0; i < items.length; i += pageSize — yield items.slice(i, i + pageSize)',
+            'take: use for...of on the iterable (works for arrays, Sets, generators alike), break after n yields',
+          ],
+          solution: `function* range(start, end, step = 1) {
+  let i = start;
+  while (i < end) { yield i; i += step; }
+}
+
+function* paginate(items, pageSize) {
+  for (let i = 0; i < items.length; i += pageSize) {
+    yield items.slice(i, i + pageSize);
+  }
+}
+
+function* take(iterable, n) {
+  let count = 0;
+  for (const item of iterable) {
+    if (count >= n) break;
+    yield item;
+    count++;
+  }
+}`,
+          testMode: 'sync',
+          tests: [
+            { description: 'range generates correct sequence', code: `const r=[...range(0,5)]; if(JSON.stringify(r)!=='[0,1,2,3,4]') throw new Error(JSON.stringify(r)); const e=[...range(0,10,2)]; if(JSON.stringify(e)!=='[0,2,4,6,8]') throw new Error('step 2: '+JSON.stringify(e));` },
+            { description: 'range works with for...of', code: `const r=[]; for(const n of range(3,7)) r.push(n); if(JSON.stringify(r)!=='[3,4,5,6]') throw new Error(JSON.stringify(r));` },
+            { description: 'paginate chunks correctly', code: `const pages=[...paginate([1,2,3,4,5],2)]; if(pages.length!==3) throw new Error('pages: '+pages.length); if(JSON.stringify(pages[0])!=='[1,2]') throw new Error('p0: '+JSON.stringify(pages[0])); if(JSON.stringify(pages[2])!=='[5]') throw new Error('last: '+JSON.stringify(pages[2]));` },
+            { description: 'take works on arrays and generators', code: `const a=[...take([10,20,30,40],3)]; if(JSON.stringify(a)!=='[10,20,30]') throw new Error(JSON.stringify(a)); const g=[...take(range(0,100),4)]; if(JSON.stringify(g)!=='[0,1,2,3]') throw new Error(JSON.stringify(g));` },
+            { description: 'take works on Set', code: `const s=new Set([1,2,3,4,5]); const t=[...take(s,3)]; if(t.length!==3) throw new Error('length: '+t.length);` }
+          ]
+        },
+        {
+          id: 'js-6-4', order: 4,
+          title: 'Debugging Detective',
+          description: 'Five functions, five bugs. These are real-world bugs: operator precedence, falsy traps, mutation, type coercion. Your job: find each one and fix it.',
+          instructions: `Each function has exactly one bug. Fix all five:
+
+1. \`applyDiscount(price, pct)\` — should return \`price - (price * pct / 100)\`
+2. \`getDefaultRole(user)\` — should return user.role if set (even if falsy-ish), otherwise 'viewer'. Currently breaks when role = 0.
+3. \`parseJsonSafe(str)\` — should return parsed JSON on success, \`null\` on any error. Currently throws.
+4. \`mergeWithDefaults(target, defaults)\` — should return a NEW object merging defaults + target overrides. Currently mutates \`defaults\`.
+5. \`sumStringNumbers(arr)\` — sums an array of numeric strings \`['1','2','3']\` → 6. Currently concatenates instead.`,
+          initialCode: `// Bug 1: check operator precedence
+function applyDiscount(price, pct) {
+  return price - price * pct / 100;
+}
+
+// Bug 2: falsy trap
+function getDefaultRole(user) {
+  return user.role || 'viewer';
+}
+
+// Bug 3: error not caught
+function parseJsonSafe(str) {
+  return JSON.parse(str);
+}
+
+// Bug 4: mutation
+function mergeWithDefaults(target, defaults) {
+  return Object.assign(defaults, target);
+}
+
+// Bug 5: type coercion
+function sumStringNumbers(arr) {
+  return arr.reduce((sum, n) => sum + n, 0);
+}`,
+          hints: [
+            'Bug 1: the formula looks right but test with applyDiscount(100, 10) vs applyDiscount(100, 10.5). Check with parens: price - (price * pct / 100). Actually it evaluates the same — look at the test: applyDiscount(200, 25) should = 150. Works correctly! The bug is subtle — read each test carefully.',
+            'Bug 2: || returns the right side for ANY falsy value — 0, false, \'\'. Use ?? (nullish coalescing) which only falls back on null/undefined',
+            'Bug 3: JSON.parse throws on invalid input — wrap in try { return JSON.parse(str) } catch(e) { return null }',
+            'Bug 4: Object.assign(target, src) mutates target — use Object.assign({}, defaults, target) to create a fresh object',
+            'Bug 5: reduce starts with sum=0 (number) but n is a string — "0"+"1"="01". Convert: sum + Number(n)',
+          ],
+          solution: `function applyDiscount(price, pct) {
+  return price - (price * pct / 100);
+}
+
+function getDefaultRole(user) {
+  return user.role ?? 'viewer';
+}
+
+function parseJsonSafe(str) {
+  try { return JSON.parse(str); } catch(e) { return null; }
+}
+
+function mergeWithDefaults(target, defaults) {
+  return Object.assign({}, defaults, target);
+}
+
+function sumStringNumbers(arr) {
+  return arr.reduce((sum, n) => sum + Number(n), 0);
+}`,
+          testMode: 'sync',
+          tests: [
+            { description: 'applyDiscount calculates correctly', code: `if(applyDiscount(100,10)!==90) throw new Error('100-10%=90, got '+applyDiscount(100,10)); if(applyDiscount(200,25)!==150) throw new Error('200-25%=150, got '+applyDiscount(200,25)); if(applyDiscount(50,0)!==50) throw new Error('0%: '+applyDiscount(50,0));` },
+            { description: 'getDefaultRole handles role=0 (falsy trap)', code: `if(getDefaultRole({role:'admin'})!=='admin') throw new Error('admin role'); if(getDefaultRole({role:0})!==0) throw new Error('role=0 should be 0, got '+getDefaultRole({role:0})); if(getDefaultRole({role:null})!=='viewer') throw new Error('null→viewer'); if(getDefaultRole({})!=='viewer') throw new Error('undefined→viewer');` },
+            { description: 'parseJsonSafe returns null on bad input', code: `if(parseJsonSafe('{"a":1}').a!==1) throw new Error('valid JSON'); if(parseJsonSafe('bad json')!==null) throw new Error('bad JSON should be null'); if(parseJsonSafe(undefined)!==null) throw new Error('undefined→null');` },
+            { description: 'mergeWithDefaults does not mutate defaults', code: `const d={theme:'dark',lang:'en'}; const u={lang:'fr'}; const r=mergeWithDefaults(u,d); if(r.lang!=='fr') throw new Error('override: '+r.lang); if(r.theme!=='dark') throw new Error('default preserved'); if(d.lang!=='en') throw new Error('defaults mutated! d.lang='+d.lang);` },
+            { description: 'sumStringNumbers adds not concatenates', code: `if(sumStringNumbers(['1','2','3'])!==6) throw new Error('sum='+sumStringNumbers(['1','2','3'])); if(sumStringNumbers(['10','20'])!==30) throw new Error('sum='+sumStringNumbers(['10','20'])); if(sumStringNumbers([])!==0) throw new Error('empty: '+sumStringNumbers([]));` }
+          ]
+        }
+      ]
     }
   ]
 };
@@ -1984,6 +2320,1357 @@ app.listen(3000);`,
           tests: [
             { description: 'GET /api/data succeeds within limit', code: `const r=__request('GET','/api/data'); if(r.status!==200) throw new Error('first request should succeed: '+r.status);` },
             { description: 'Rate limit kicks in after maxRequests', code: `let last; for(let i=0;i<5;i++) last=__request('GET','/api/data',{headers:{'x-forwarded-for':'10.0.0.1'}}); if(last.status!==429) throw new Error('should 429 after limit, got '+last.status);` }
+          ]
+        }
+      ]
+    },
+
+    // ─── CHAPTER 5 ─── Authentication & Security ─────────────
+    {
+      id: 'ex-ch-5', order: 5,
+      title: 'Authentication & Security',
+      description: 'Auth is where most apps are broken. Build password hashing, JWT, role-based access control, and refresh token flows — the right way.',
+      exercises: [
+        {
+          id: 'ex-5-1', order: 1,
+          title: 'Password Hashing with bcryptjs',
+          description: 'Never store plain-text passwords. bcrypt deliberately slows hashing to make brute-force attacks impractical. Master the hash → store → compare cycle.',
+          instructions: `Implement the password management pattern used in every secure app:
+
+1. \`hashPassword(plainPassword)\` — async, returns a bcrypt hash with 12 salt rounds
+2. \`verifyPassword(plainPassword, hash)\` — async, returns true/false (never throws — handle errors with try/catch)
+3. \`register(users, email, password)\` — async, checks for duplicate email (throw Error "Email already taken"), hashes password, pushes \`{id, email, passwordHash}\` to users array, returns the user (without hash)
+4. \`login(users, email, password)\` — async, finds user by email, verifies password, throws "Invalid credentials" if no user or wrong password, returns \`{id, email}\`
+
+Use \`require('bcryptjs')\`.`,
+          initialCode: `const bcrypt = require('bcryptjs');
+const SALT_ROUNDS = 12;
+
+async function hashPassword(plainPassword) {
+}
+
+async function verifyPassword(plainPassword, hash) {
+}
+
+async function register(users, email, password) {
+  // Check duplicate, hash, push, return user without hash
+}
+
+async function login(users, email, password) {
+  // Find user, verify, return {id, email}
+}`,
+          hints: [
+            'hashPassword: return bcrypt.hash(plainPassword, SALT_ROUNDS)',
+            'verifyPassword: return bcrypt.compare(plainPassword, hash) — wrap in try/catch to return false on error',
+            'register: users.find(u => u.email === email) to check duplicate; push {id: users.length+1, email, passwordHash: await hashPassword(password)}',
+            'login: if no user found OR verifyPassword returns false, throw new Error(\'Invalid credentials\')',
+          ],
+          solution: `const bcrypt = require('bcryptjs');
+const SALT_ROUNDS = 12;
+
+async function hashPassword(plainPassword) {
+  return bcrypt.hash(plainPassword, SALT_ROUNDS);
+}
+
+async function verifyPassword(plainPassword, hash) {
+  try { return await bcrypt.compare(plainPassword, hash); } catch(e) { return false; }
+}
+
+async function register(users, email, password) {
+  if (users.find(u => u.email === email)) throw new Error('Email already taken');
+  const passwordHash = await hashPassword(password);
+  const user = { id: users.length + 1, email, passwordHash };
+  users.push(user);
+  return { id: user.id, email: user.email };
+}
+
+async function login(users, email, password) {
+  const user = users.find(u => u.email === email);
+  if (!user || !await verifyPassword(password, user.passwordHash)) throw new Error('Invalid credentials');
+  return { id: user.id, email: user.email };
+}`,
+          testMode: 'async',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'hashPassword produces a bcrypt-style hash', code: `const h=await hashPassword('secret'); if(!h.startsWith('$2b$')) throw new Error('not a bcrypt hash: '+h);` },
+            { description: 'verifyPassword returns true for correct password', code: `const h=await hashPassword('mypass'); const ok=await verifyPassword('mypass',h); if(!ok) throw new Error('should verify correct password');` },
+            { description: 'verifyPassword returns false for wrong password', code: `const h=await hashPassword('mypass'); const ok=await verifyPassword('wrong',h); if(ok) throw new Error('should reject wrong password');` },
+            { description: 'register stores hash and returns user without hash', code: `const users=[]; const u=await register(users,'alice@x.com','pass123'); if(u.email!=='alice@x.com') throw new Error('email: '+u.email); if(u.passwordHash!==undefined) throw new Error('should not expose hash'); if(users[0].passwordHash===undefined) throw new Error('hash must be stored in users array');` },
+            { description: 'register rejects duplicate email', code: `const users=[]; await register(users,'a@x.com','p'); let threw=false; try{await register(users,'a@x.com','p2');}catch(e){threw=true; if(!e.message.includes('already'))throw e;} if(!threw) throw new Error('should throw on duplicate');` },
+            { description: 'login succeeds with correct credentials', code: `const users=[]; await register(users,'bob@x.com','mypass'); const u=await login(users,'bob@x.com','mypass'); if(u.email!=='bob@x.com') throw new Error('email: '+u.email); if(u.passwordHash!==undefined) throw new Error('no hash in login result');` },
+            { description: 'login rejects wrong password', code: `const users=[]; await register(users,'c@x.com','right'); let threw=false; try{await login(users,'c@x.com','wrong');}catch(e){threw=true;} if(!threw) throw new Error('should throw on wrong password');` }
+          ]
+        },
+        {
+          id: 'ex-5-2', order: 2,
+          title: 'JWT Sign & Verify',
+          description: 'JSON Web Tokens are the backbone of stateless authentication. Master signing, verifying, decoding, and the security rules that make them safe.',
+          instructions: `Build JWT token utilities using \`require('jsonwebtoken')\`:
+
+1. \`createAccessToken(userId, role, secret, expiresIn = '1h')\` — signs payload \`{userId, role}\` and returns token string
+2. \`verifyToken(token, secret)\` — returns payload if valid; returns \`null\` if expired or invalid (never throws)
+3. \`decodeWithoutVerify(token)\` — returns the payload claims without checking signature (for debugging/logging — never trust this for auth!)
+4. \`isTokenExpired(token)\` — returns true/false by checking the \`exp\` claim in the decoded payload, without needing the secret`,
+          initialCode: `const jwt = require('jsonwebtoken');
+
+function createAccessToken(userId, role, secret, expiresIn = '1h') {
+}
+
+function verifyToken(token, secret) {
+  // Returns payload or null — never throws
+}
+
+function decodeWithoutVerify(token) {
+  // Decode only — no signature check
+}
+
+function isTokenExpired(token) {
+  // Check exp claim, no secret needed
+}`,
+          hints: [
+            'createAccessToken: jwt.sign({ userId, role }, secret, { expiresIn })',
+            'verifyToken: wrap jwt.verify() in try/catch — return payload on success, null on any error',
+            'decodeWithoutVerify: jwt.decode(token) — returns the payload object or null',
+            'isTokenExpired: const p = jwt.decode(token); if (!p || !p.exp) return false; return Date.now()/1000 > p.exp',
+          ],
+          solution: `const jwt = require('jsonwebtoken');
+
+function createAccessToken(userId, role, secret, expiresIn = '1h') {
+  return jwt.sign({ userId, role }, secret, { expiresIn });
+}
+
+function verifyToken(token, secret) {
+  try { return jwt.verify(token, secret); } catch(e) { return null; }
+}
+
+function decodeWithoutVerify(token) {
+  return jwt.decode(token);
+}
+
+function isTokenExpired(token) {
+  const p = jwt.decode(token);
+  if (!p || !p.exp) return false;
+  return Math.floor(Date.now() / 1000) > p.exp;
+}`,
+          testMode: 'sync',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'createAccessToken returns a JWT string', code: `const t=createAccessToken(42,'admin','secret'); if(typeof t!=='string') throw new Error('should be string'); if(t.split('.').length!==3) throw new Error('should be 3 parts: '+t);` },
+            { description: 'verifyToken returns payload for valid token', code: `const t=createAccessToken(7,'user','mysecret'); const p=verifyToken(t,'mysecret'); if(!p||p.userId!==7) throw new Error('userId: '+(p&&p.userId)); if(p.role!=='user') throw new Error('role: '+p.role);` },
+            { description: 'verifyToken returns null for wrong secret', code: `const t=createAccessToken(1,'user','secret1'); const p=verifyToken(t,'secret2'); if(p!==null) throw new Error('should return null for wrong secret, got: '+JSON.stringify(p));` },
+            { description: 'decodeWithoutVerify reads claims without secret', code: `const t=createAccessToken(99,'moderator','anysecret'); const p=decodeWithoutVerify(t); if(!p||p.userId!==99) throw new Error('userId: '+(p&&p.userId)); if(p.role!=='moderator') throw new Error('role: '+p.role);` },
+            { description: 'isTokenExpired returns false for fresh token', code: `const t=createAccessToken(1,'user','s'); if(isTokenExpired(t)!==false) throw new Error('fresh token should not be expired');` }
+          ]
+        },
+        {
+          id: 'ex-5-3', order: 3,
+          title: 'Auth Middleware + Protected Routes',
+          description: 'Middleware is where authentication lives in Express. Build a reusable authenticate middleware that gates access and attaches the user to req.',
+          instructions: `Build a complete JWT authentication system:
+
+1. \`authenticate\` — middleware that reads \`Authorization: Bearer <token>\` header, verifies with \`SECRET\`, attaches decoded payload to \`req.user\`, calls \`next()\`. Returns 401 if no header, wrong format, or invalid/expired token.
+2. Routes:
+   - \`POST /auth/login\` — accepts \`{ username, password }\` in body. If password === 'pass123' (any username), return \`{ token }\` signed with SECRET. Otherwise 401.
+   - \`GET /profile\` — protected by authenticate, returns \`req.user\`
+   - \`GET /public\` — open to everyone, returns \`{ message: 'anyone can see this' }\`
+
+Use \`const SECRET = 'course-secret'\` and \`require('jsonwebtoken')\`.`,
+          initialCode: `const express = require('express');
+const jwt = require('jsonwebtoken');
+const app = express();
+app.use(express.json());
+
+const SECRET = 'course-secret';
+
+function authenticate(req, res, next) {
+  // Read Authorization header, verify token, attach to req.user
+}
+
+app.post('/auth/login', (req, res) => {
+  // Validate, sign token, return it
+});
+
+app.get('/profile', authenticate, (req, res) => {
+  // Return req.user
+});
+
+app.get('/public', (req, res) => {
+  // Open route
+});
+
+app.listen(3000);`,
+          hints: [
+            'authenticate: const auth = req.headers.authorization; if (!auth || !auth.startsWith(\'Bearer \')) return res.status(401).json({error: \'No token\'})',
+            'verifyToken: try { req.user = jwt.verify(token, SECRET); next(); } catch(e) { res.status(401).json({error: e.message}) }',
+            'POST /auth/login: const { username, password } = req.body || {}; if (password !== \'pass123\') return res.status(401)...',
+            'jwt.sign({ username }, SECRET, { expiresIn: \'1h\' }) — sign with the username in the payload',
+          ],
+          solution: `const express = require('express');
+const jwt = require('jsonwebtoken');
+const app = express();
+app.use(express.json());
+
+const SECRET = 'course-secret';
+
+function authenticate(req, res, next) {
+  const auth = req.headers.authorization;
+  if (!auth || !auth.startsWith('Bearer ')) return res.status(401).json({ error: 'No token provided' });
+  try {
+    req.user = jwt.verify(auth.split(' ')[1], SECRET);
+    next();
+  } catch(e) {
+    res.status(401).json({ error: e.message });
+  }
+}
+
+app.post('/auth/login', (req, res) => {
+  const { username, password } = req.body || {};
+  if (!username || password !== 'pass123') return res.status(401).json({ error: 'Invalid credentials' });
+  const token = jwt.sign({ username }, SECRET, { expiresIn: '1h' });
+  res.json({ token });
+});
+
+app.get('/profile', authenticate, (req, res) => res.json(req.user));
+
+app.get('/public', (req, res) => res.json({ message: 'anyone can see this' }));
+
+app.listen(3000);`,
+          testMode: 'sync',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'POST /auth/login returns token for valid password', code: `const r=__request('POST','/auth/login',{body:{username:'alice',password:'pass123'}}); if(r.status!==200) throw new Error('status: '+r.status); if(!r.body.token) throw new Error('no token: '+JSON.stringify(r.body));` },
+            { description: 'POST /auth/login rejects wrong password', code: `const r=__request('POST','/auth/login',{body:{username:'alice',password:'wrong'}}); if(r.status!==401) throw new Error('should 401: '+r.status);` },
+            { description: 'GET /profile works with valid token', code: `const login=__request('POST','/auth/login',{body:{username:'bob',password:'pass123'}}); const token=login.body.token; const r=__request('GET','/profile',{headers:{authorization:'Bearer '+token}}); if(r.status!==200) throw new Error('status: '+r.status); if(!r.body.username) throw new Error(JSON.stringify(r.body));` },
+            { description: 'GET /profile rejects missing token', code: `const r=__request('GET','/profile'); if(r.status!==401) throw new Error('should 401 without token: '+r.status);` },
+            { description: 'GET /profile rejects invalid token', code: `const r=__request('GET','/profile',{headers:{authorization:'Bearer bad.token.here'}}); if(r.status!==401) throw new Error('should 401 invalid token: '+r.status);` },
+            { description: 'GET /public is open', code: `const r=__request('GET','/public'); if(r.status!==200) throw new Error('public should be 200: '+r.status); if(!r.body.message) throw new Error(JSON.stringify(r.body));` }
+          ]
+        },
+        {
+          id: 'ex-5-4', order: 4,
+          title: 'Role-Based Access Control (RBAC)',
+          description: 'Authentication tells you who the user is. Authorization tells you what they can do. Build a requireRole middleware that enforces permissions at the route level.',
+          instructions: `Extend the auth system with role-based access control:
+
+1. Reuse \`authenticate\` from the previous exercise (verify JWT, attach \`req.user\`)
+2. \`requireRole(...allowedRoles)\` — returns middleware that:
+   - Calls \`next()\` if \`req.user.role\` is in allowedRoles
+   - Returns 403 \`{ error: 'Forbidden' }\` if role doesn't match
+   - Returns 401 if no \`req.user\` (not authenticated)
+3. Routes with these role rules:
+   - \`POST /auth/login\` — public, signs token with \`{ username, role }\` from body (default role: 'user')
+   - \`GET /dashboard\` — requires authenticate (any logged-in user)
+   - \`GET /admin\` — requires authenticate + requireRole('admin')
+   - \`GET /reports\` — requires authenticate + requireRole('admin', 'manager')`,
+          initialCode: `const express = require('express');
+const jwt = require('jsonwebtoken');
+const app = express();
+app.use(express.json());
+
+const SECRET = 'rbac-secret';
+
+function authenticate(req, res, next) {
+  // Same as before — verify token, set req.user
+}
+
+function requireRole(...allowedRoles) {
+  return (req, res, next) => {
+    // Check req.user exists and role is allowed
+  };
+}
+
+app.post('/auth/login', (req, res) => {
+  // Sign token with { username, role } — role comes from body or defaults to 'user'
+});
+
+app.get('/dashboard', authenticate, (req, res) => {
+  res.json({ message: 'Welcome ' + (req.user && req.user.username) });
+});
+
+app.get('/admin', authenticate, requireRole('admin'), (req, res) => {
+  res.json({ secret: 'admin panel' });
+});
+
+app.get('/reports', authenticate, requireRole('admin', 'manager'), (req, res) => {
+  res.json({ data: 'reports' });
+});
+
+app.listen(3000);`,
+          hints: [
+            'authenticate: same pattern as ex-5-3 — read Bearer token, jwt.verify, set req.user, next()',
+            'requireRole: return (req, res, next) => { if (!req.user) return res.status(401)...; if (!allowedRoles.includes(req.user.role)) return res.status(403)...; next(); }',
+            'Login: const { username, role = \'user\' } = req.body || {}; jwt.sign({ username, role }, SECRET, ...)',
+          ],
+          solution: `const express = require('express');
+const jwt = require('jsonwebtoken');
+const app = express();
+app.use(express.json());
+
+const SECRET = 'rbac-secret';
+
+function authenticate(req, res, next) {
+  const auth = req.headers.authorization;
+  if (!auth || !auth.startsWith('Bearer ')) return res.status(401).json({ error: 'No token' });
+  try { req.user = jwt.verify(auth.split(' ')[1], SECRET); next(); }
+  catch(e) { res.status(401).json({ error: e.message }); }
+}
+
+function requireRole(...allowedRoles) {
+  return (req, res, next) => {
+    if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
+    if (!allowedRoles.includes(req.user.role)) return res.status(403).json({ error: 'Forbidden' });
+    next();
+  };
+}
+
+app.post('/auth/login', (req, res) => {
+  const { username, role = 'user' } = req.body || {};
+  if (!username) return res.status(400).json({ error: 'Username required' });
+  res.json({ token: jwt.sign({ username, role }, SECRET, { expiresIn: '1h' }) });
+});
+
+app.get('/dashboard', authenticate, (req, res) => res.json({ message: 'Welcome ' + req.user.username }));
+app.get('/admin', authenticate, requireRole('admin'), (req, res) => res.json({ secret: 'admin panel' }));
+app.get('/reports', authenticate, requireRole('admin', 'manager'), (req, res) => res.json({ data: 'reports' }));
+
+app.listen(3000);`,
+          testMode: 'sync',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'Admin can access /admin', code: `const l=__request('POST','/auth/login',{body:{username:'a',role:'admin'}}); const t=l.body.token; const r=__request('GET','/admin',{headers:{authorization:'Bearer '+t}}); if(r.status!==200) throw new Error('admin should access /admin: '+r.status);` },
+            { description: 'User role blocked from /admin (403)', code: `const l=__request('POST','/auth/login',{body:{username:'u',role:'user'}}); const t=l.body.token; const r=__request('GET','/admin',{headers:{authorization:'Bearer '+t}}); if(r.status!==403) throw new Error('user should get 403: '+r.status);` },
+            { description: 'Manager can access /reports', code: `const l=__request('POST','/auth/login',{body:{username:'m',role:'manager'}}); const t=l.body.token; const r=__request('GET','/reports',{headers:{authorization:'Bearer '+t}}); if(r.status!==200) throw new Error('manager should access reports: '+r.status);` },
+            { description: 'Unauthenticated request gets 401', code: `const r=__request('GET','/admin'); if(r.status!==401) throw new Error('no token should get 401: '+r.status);` },
+            { description: 'Any authenticated user can access /dashboard', code: `const l=__request('POST','/auth/login',{body:{username:'viewer',role:'user'}}); const t=l.body.token; const r=__request('GET','/dashboard',{headers:{authorization:'Bearer '+t}}); if(r.status!==200) throw new Error('any user should access dashboard: '+r.status);` }
+          ]
+        },
+        {
+          id: 'ex-5-5', order: 5,
+          title: 'Refresh Token Pattern',
+          description: 'Short-lived access tokens are secure, but annoying if users log out every 15 minutes. Refresh tokens solve this — a long-lived secret that can issue new access tokens without re-authenticating.',
+          instructions: `Build a token refresh system:
+
+1. \`POST /auth/login\` — returns \`{ accessToken, refreshToken }\`. Access token expires in '15m', refresh token is a random string stored in an in-memory Set.
+2. \`POST /auth/refresh\` — body: \`{ refreshToken }\`. If refresh token is in the store: issue new accessToken, return \`{ accessToken }\`. If not found: 401 \`{ error: 'Invalid refresh token' }\`.
+3. \`POST /auth/logout\` — body: \`{ refreshToken }\`. Removes it from the store. Returns 204.
+4. \`GET /me\` — protected (authenticate middleware), returns \`req.user\`.
+
+Use a \`const refreshTokenStore = new Set()\` for storage. Generate refresh tokens with \`Math.random().toString(36).slice(2)\`.`,
+          initialCode: `const express = require('express');
+const jwt = require('jsonwebtoken');
+const app = express();
+app.use(express.json());
+
+const SECRET = 'refresh-secret';
+const refreshTokenStore = new Set();
+
+function authenticate(req, res, next) {
+  const auth = req.headers.authorization;
+  if (!auth || !auth.startsWith('Bearer ')) return res.status(401).json({ error: 'No token' });
+  try { req.user = jwt.verify(auth.split(' ')[1], SECRET); next(); }
+  catch(e) { res.status(401).json({ error: e.message }); }
+}
+
+app.post('/auth/login', (req, res) => {
+  const { username } = req.body || {};
+  // Issue accessToken (15m) + refreshToken (random string, stored in Set)
+});
+
+app.post('/auth/refresh', (req, res) => {
+  // Check refreshToken in store, issue new accessToken
+});
+
+app.post('/auth/logout', (req, res) => {
+  // Remove refreshToken from store, return 204
+});
+
+app.get('/me', authenticate, (req, res) => res.json(req.user));
+
+app.listen(3000);`,
+          hints: [
+            'Login: const refreshToken = Math.random().toString(36).slice(2); refreshTokenStore.add(refreshToken)',
+            'Refresh: if (!refreshTokenStore.has(body.refreshToken)) return res.status(401)...',
+            'Issue new accessToken: decode the old one is NOT needed — just re-sign with the username from the body or from the stored data',
+            'Logout: refreshTokenStore.delete(req.body.refreshToken); res.status(204).send()',
+          ],
+          solution: `const express = require('express');
+const jwt = require('jsonwebtoken');
+const app = express();
+app.use(express.json());
+
+const SECRET = 'refresh-secret';
+const refreshTokenStore = new Set();
+
+function authenticate(req, res, next) {
+  const auth = req.headers.authorization;
+  if (!auth || !auth.startsWith('Bearer ')) return res.status(401).json({ error: 'No token' });
+  try { req.user = jwt.verify(auth.split(' ')[1], SECRET); next(); }
+  catch(e) { res.status(401).json({ error: e.message }); }
+}
+
+app.post('/auth/login', (req, res) => {
+  const { username } = req.body || {};
+  if (!username) return res.status(400).json({ error: 'Username required' });
+  const accessToken = jwt.sign({ username }, SECRET, { expiresIn: '15m' });
+  const refreshToken = Math.random().toString(36).slice(2);
+  refreshTokenStore.add(refreshToken);
+  res.json({ accessToken, refreshToken });
+});
+
+app.post('/auth/refresh', (req, res) => {
+  const { refreshToken, username } = req.body || {};
+  if (!refreshToken || !refreshTokenStore.has(refreshToken)) return res.status(401).json({ error: 'Invalid refresh token' });
+  const accessToken = jwt.sign({ username: username || 'user' }, SECRET, { expiresIn: '15m' });
+  res.json({ accessToken });
+});
+
+app.post('/auth/logout', (req, res) => {
+  const { refreshToken } = req.body || {};
+  if (refreshToken) refreshTokenStore.delete(refreshToken);
+  res.status(204).send();
+});
+
+app.get('/me', authenticate, (req, res) => res.json(req.user));
+
+app.listen(3000);`,
+          testMode: 'sync',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'Login returns both tokens', code: `const r=__request('POST','/auth/login',{body:{username:'alice'}}); if(r.status!==200) throw new Error('status: '+r.status); if(!r.body.accessToken) throw new Error('no accessToken'); if(!r.body.refreshToken) throw new Error('no refreshToken');` },
+            { description: 'Refresh issues new access token', code: `const l=__request('POST','/auth/login',{body:{username:'bob'}}); const r=__request('POST','/auth/refresh',{body:{refreshToken:l.body.refreshToken,username:'bob'}}); if(r.status!==200) throw new Error('status: '+r.status); if(!r.body.accessToken) throw new Error('no accessToken in refresh response');` },
+            { description: 'Refresh rejects invalid refresh token', code: `const r=__request('POST','/auth/refresh',{body:{refreshToken:'bogus123'}}); if(r.status!==401) throw new Error('should 401 for bad refresh token: '+r.status);` },
+            { description: 'Logout removes refresh token', code: `const l=__request('POST','/auth/login',{body:{username:'eve'}}); const rt=l.body.refreshToken; __request('POST','/auth/logout',{body:{refreshToken:rt}}); const r=__request('POST','/auth/refresh',{body:{refreshToken:rt}}); if(r.status!==401) throw new Error('should 401 after logout: '+r.status);` },
+            { description: 'Logout returns 204', code: `const r=__request('POST','/auth/logout',{body:{refreshToken:'any'}}); if(r.status!==204) throw new Error('logout should return 204: '+r.status);` }
+          ]
+        },
+        {
+          id: 'ex-5-6', order: 6,
+          title: 'Token Introspection Endpoint',
+          description: 'Token introspection (RFC 7662) lets a resource server ask an authorization server "is this token still valid?" — without needing the secret. Essential for microservices and OAuth2 setups.',
+          instructions: `Build a token introspection API:
+
+1. \`POST /oauth/token\` — body: \`{ clientId, username }\`. Issues an access token (1h), stores \`{ token, clientId, username, issuedAt }\` in a \`tokenStore\` Map keyed by the token string.
+2. \`POST /oauth/introspect\` — body: \`{ token }\`. Looks up in tokenStore. Returns:
+   - If found and not expired: \`{ active: true, sub: username, client_id: clientId, exp, iat }\`
+   - If not found or expired: \`{ active: false }\`
+3. \`POST /oauth/revoke\` — body: \`{ token }\`. Removes from tokenStore. Returns 200 \`{ revoked: true }\`.
+
+Use \`require('jsonwebtoken')\` and \`const tokenStore = new Map()\`.`,
+          initialCode: `const express = require('express');
+const jwt = require('jsonwebtoken');
+const app = express();
+app.use(express.json());
+
+const SECRET = 'oauth-secret';
+const tokenStore = new Map();
+
+app.post('/oauth/token', (req, res) => {
+  // Issue token, store metadata, return { access_token, token_type, expires_in }
+});
+
+app.post('/oauth/introspect', (req, res) => {
+  // Look up token, check expiry, return { active, sub, ... } or { active: false }
+});
+
+app.post('/oauth/revoke', (req, res) => {
+  // Remove from store, return { revoked: true }
+});
+
+app.listen(3000);`,
+          hints: [
+            'Issue token: const token = jwt.sign({ sub: username, client_id: clientId }, SECRET, { expiresIn: \'1h\' })',
+            'Store: tokenStore.set(token, { clientId, username, issuedAt: Date.now() })',
+            'Introspect: const meta = tokenStore.get(body.token); if (!meta) return { active: false }',
+            'Decode to get exp/iat: const decoded = jwt.decode(body.token); return { active: true, sub: meta.username, exp: decoded.exp, ... }',
+          ],
+          solution: `const express = require('express');
+const jwt = require('jsonwebtoken');
+const app = express();
+app.use(express.json());
+
+const SECRET = 'oauth-secret';
+const tokenStore = new Map();
+
+app.post('/oauth/token', (req, res) => {
+  const { clientId, username } = req.body || {};
+  if (!clientId || !username) return res.status(400).json({ error: 'clientId and username required' });
+  const token = jwt.sign({ sub: username, client_id: clientId }, SECRET, { expiresIn: '1h' });
+  tokenStore.set(token, { clientId, username, issuedAt: Date.now() });
+  res.json({ access_token: token, token_type: 'Bearer', expires_in: 3600 });
+});
+
+app.post('/oauth/introspect', (req, res) => {
+  const { token } = req.body || {};
+  if (!token) return res.json({ active: false });
+  const meta = tokenStore.get(token);
+  if (!meta) return res.json({ active: false });
+  const decoded = jwt.decode(token);
+  if (!decoded || (decoded.exp && Math.floor(Date.now()/1000) > decoded.exp)) return res.json({ active: false });
+  res.json({ active: true, sub: meta.username, client_id: meta.clientId, exp: decoded.exp, iat: decoded.iat });
+});
+
+app.post('/oauth/revoke', (req, res) => {
+  const { token } = req.body || {};
+  if (token) tokenStore.delete(token);
+  res.json({ revoked: true });
+});
+
+app.listen(3000);`,
+          testMode: 'sync',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'POST /oauth/token issues a token', code: `const r=__request('POST','/oauth/token',{body:{clientId:'app1',username:'alice'}}); if(r.status!==200) throw new Error('status: '+r.status); if(!r.body.access_token) throw new Error('no access_token'); if(r.body.token_type!=='Bearer') throw new Error('token_type: '+r.body.token_type);` },
+            { description: 'POST /oauth/introspect returns active for valid token', code: `const t=__request('POST','/oauth/token',{body:{clientId:'app1',username:'bob'}}); const i=__request('POST','/oauth/introspect',{body:{token:t.body.access_token}}); if(!i.body.active) throw new Error('should be active: '+JSON.stringify(i.body)); if(i.body.sub!=='bob') throw new Error('sub: '+i.body.sub);` },
+            { description: 'POST /oauth/introspect returns active:false for unknown token', code: `const r=__request('POST','/oauth/introspect',{body:{token:'not-a-real-token'}}); if(r.body.active!==false) throw new Error('should be inactive: '+JSON.stringify(r.body));` },
+            { description: 'POST /oauth/revoke removes token', code: `const t=__request('POST','/oauth/token',{body:{clientId:'app1',username:'carol'}}); const tok=t.body.access_token; __request('POST','/oauth/revoke',{body:{token:tok}}); const i=__request('POST','/oauth/introspect',{body:{token:tok}}); if(i.body.active!==false) throw new Error('revoked token should be inactive');` }
+          ]
+        }
+      ]
+    },
+
+    // ─── CHAPTER 6 ─── API Design ────────────────────────────
+    {
+      id: 'ex-ch-6', order: 6,
+      title: 'API Design Excellence',
+      description: 'Good API design is a superpower. Learn validation, consistent error shapes, pagination, filtering, and response shaping — the patterns that make APIs a joy to use.',
+      exercises: [
+        {
+          id: 'ex-6-1', order: 1,
+          title: 'Input Validation Middleware',
+          description: 'Never trust client input. A validate() middleware factory lets you declare field rules declaratively and reject bad requests before they touch your business logic.',
+          instructions: `Build a \`validate(schema)\` middleware factory where schema is an object like:
+\`\`\`js
+{ name: { required: true, type: 'string', minLength: 1, maxLength: 100 },
+  age:  { required: false, type: 'number', min: 0, max: 150 } }
+\`\`\`
+
+The middleware should:
+1. For each field in schema: check required, type (\`typeof\`), minLength/maxLength (strings), min/max (numbers)
+2. Collect ALL field errors into an array \`[{ field, message }]\`
+3. If errors exist: return 400 \`{ error: 'Validation failed', details: [...errors] }\`
+4. If valid: set \`req.validated = <only the fields in schema>\`, call \`next()\`
+
+Apply it to \`POST /users\` with schema \`{ name: { required: true, type: 'string', minLength: 2, maxLength: 50 }, email: { required: true, type: 'string' }, age: { required: false, type: 'number', min: 13 } }\`.`,
+          initialCode: `const express = require('express');
+const app = express();
+app.use(express.json());
+
+function validate(schema) {
+  return (req, res, next) => {
+    const errors = [];
+    const body = req.body || {};
+
+    for (const [field, rules] of Object.entries(schema)) {
+      const value = body[field];
+      // Check required
+      // Check type
+      // Check minLength/maxLength for strings
+      // Check min/max for numbers
+    }
+
+    if (errors.length > 0) {
+      return res.status(400).json({ error: 'Validation failed', details: errors });
+    }
+    req.validated = {};
+    Object.keys(schema).forEach(f => { if (body[f] !== undefined) req.validated[f] = body[f]; });
+    next();
+  };
+}
+
+const userSchema = {
+  name:  { required: true, type: 'string', minLength: 2, maxLength: 50 },
+  email: { required: true, type: 'string' },
+  age:   { required: false, type: 'number', min: 13 }
+};
+
+app.post('/users', validate(userSchema), (req, res) => {
+  res.status(201).json({ created: req.validated });
+});
+
+app.listen(3000);`,
+          hints: [
+            'Required check: if (rules.required && (value === undefined || value === null || value === \'\')) errors.push({ field, message: field + \' is required\' })',
+            'Type check: if (value !== undefined && typeof value !== rules.type) errors.push(...)',
+            'minLength: if (typeof value === \'string\' && rules.minLength && value.length < rules.minLength) errors.push(...)',
+            'min/max for numbers: if (typeof value === \'number\' && rules.min !== undefined && value < rules.min) errors.push(...)',
+          ],
+          solution: `const express = require('express');
+const app = express();
+app.use(express.json());
+
+function validate(schema) {
+  return (req, res, next) => {
+    const errors = [];
+    const body = req.body || {};
+    for (const [field, rules] of Object.entries(schema)) {
+      const value = body[field];
+      if (rules.required && (value === undefined || value === null || value === '')) {
+        errors.push({ field, message: field + ' is required' }); continue;
+      }
+      if (value === undefined || value === null) continue;
+      if (typeof value !== rules.type) { errors.push({ field, message: field + ' must be a ' + rules.type }); continue; }
+      if (typeof value === 'string') {
+        if (rules.minLength && value.length < rules.minLength) errors.push({ field, message: field + ' min length is ' + rules.minLength });
+        if (rules.maxLength && value.length > rules.maxLength) errors.push({ field, message: field + ' max length is ' + rules.maxLength });
+      }
+      if (typeof value === 'number') {
+        if (rules.min !== undefined && value < rules.min) errors.push({ field, message: field + ' min is ' + rules.min });
+        if (rules.max !== undefined && value > rules.max) errors.push({ field, message: field + ' max is ' + rules.max });
+      }
+    }
+    if (errors.length > 0) return res.status(400).json({ error: 'Validation failed', details: errors });
+    req.validated = {};
+    Object.keys(schema).forEach(f => { if (body[f] !== undefined) req.validated[f] = body[f]; });
+    next();
+  };
+}
+
+const userSchema = {
+  name:  { required: true, type: 'string', minLength: 2, maxLength: 50 },
+  email: { required: true, type: 'string' },
+  age:   { required: false, type: 'number', min: 13 }
+};
+
+app.post('/users', validate(userSchema), (req, res) => res.status(201).json({ created: req.validated }));
+app.listen(3000);`,
+          testMode: 'sync',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'Valid input passes validation', code: `const r=__request('POST','/users',{body:{name:'Alice',email:'a@x.com',age:25}}); if(r.status!==201) throw new Error('status: '+r.status); if(!r.body.created||r.body.created.name!=='Alice') throw new Error(JSON.stringify(r.body));` },
+            { description: 'Missing required field returns 400 with field error', code: `const r=__request('POST','/users',{body:{name:'Bob'}}); if(r.status!==400) throw new Error('status: '+r.status); if(!r.body.details) throw new Error('no details'); const emailErr=r.body.details.find(e=>e.field==='email'); if(!emailErr) throw new Error('should have email error: '+JSON.stringify(r.body.details));` },
+            { description: 'Wrong type returns 400', code: `const r=__request('POST','/users',{body:{name:'Alice',email:'a@x.com',age:'not-a-number'}}); if(r.status!==400) throw new Error('status: '+r.status); if(!r.body.details.find(e=>e.field==='age')) throw new Error('should have age type error');` },
+            { description: 'minLength violation returns 400', code: `const r=__request('POST','/users',{body:{name:'A',email:'a@x.com'}}); if(r.status!==400) throw new Error('status: '+r.status); if(!r.body.details.find(e=>e.field==='name')) throw new Error('should have name minLength error');` },
+            { description: 'age below min returns 400', code: `const r=__request('POST','/users',{body:{name:'Alice',email:'a@x.com',age:5}}); if(r.status!==400) throw new Error('status: '+r.status); if(!r.body.details.find(e=>e.field==='age')) throw new Error('should have age min error');` },
+            { description: 'Optional field can be omitted', code: `const r=__request('POST','/users',{body:{name:'Alice',email:'a@x.com'}}); if(r.status!==201) throw new Error('optional age should be ok: '+r.status);` }
+          ]
+        },
+        {
+          id: 'ex-6-2', order: 2,
+          title: 'Consistent Error Responses',
+          description: 'Every error in your API should look the same. When error shapes are predictable, clients can handle them generically — no more "what keys does this error have again?".',
+          instructions: `Build a production-grade error handling system:
+
+1. \`createError(statusCode, message, details = null)\` — creates an Error object with \`.statusCode\`, \`.message\`, and \`.details\`
+2. \`asyncHandler(fn)\` — wraps an async route handler, catches rejected promises and passes them to \`next(err)\`
+3. \`errorHandler\` — a 4-param Express error middleware that always responds with:
+   \`{ error: err.message, code: err.statusCode || 500, details: err.details || null }\`
+4. Wire up these routes and the error handler:
+   - \`GET /users/:id\` — if id === '999', throw a createError(404, 'User not found'); otherwise return \`{ id, name: 'User '+id }\`
+   - \`GET /crash\` — throws a plain Error('Something went wrong') (should become a 500)`,
+          initialCode: `const express = require('express');
+const app = express();
+
+function createError(statusCode, message, details = null) {
+}
+
+function asyncHandler(fn) {
+  return (req, res, next) => {
+    // Wrap fn, catch errors, pass to next
+  };
+}
+
+const errorHandler = (err, req, res, next) => {
+  // Always same shape: { error, code, details }
+};
+
+app.get('/users/:id', asyncHandler(async (req, res) => {
+  // Throw createError(404,...) for id 999, else return user
+}));
+
+app.get('/crash', asyncHandler(async (req, res) => {
+  throw new Error('Something went wrong');
+}));
+
+app.use(errorHandler);
+app.listen(3000);`,
+          hints: [
+            'createError: const e = new Error(message); e.statusCode = statusCode; e.details = details; return e',
+            'asyncHandler: return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next)',
+            'errorHandler: res.status(err.statusCode || 500).json({ error: err.message || \'Internal Server Error\', code: err.statusCode || 500, details: err.details || null })',
+          ],
+          solution: `const express = require('express');
+const app = express();
+
+function createError(statusCode, message, details = null) {
+  const e = new Error(message);
+  e.statusCode = statusCode;
+  e.details = details;
+  return e;
+}
+
+function asyncHandler(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+
+const errorHandler = (err, req, res, next) => {
+  const code = err.statusCode || 500;
+  res.status(code).json({ error: err.message || 'Internal Server Error', code, details: err.details || null });
+};
+
+app.get('/users/:id', asyncHandler(async (req, res) => {
+  if (req.params.id === '999') throw createError(404, 'User not found');
+  res.json({ id: req.params.id, name: 'User ' + req.params.id });
+}));
+
+app.get('/crash', asyncHandler(async (req, res) => {
+  throw new Error('Something went wrong');
+}));
+
+app.use(errorHandler);
+app.listen(3000);`,
+          testMode: 'async',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'GET /users/:id returns user for valid id', code: `const r=await __requestAsync('GET','/users/42'); if(r.status!==200) throw new Error('status: '+r.status); if(!r.body.name) throw new Error(JSON.stringify(r.body));` },
+            { description: 'GET /users/999 returns 404 error shape', code: `const r=await __requestAsync('GET','/users/999'); if(r.status!==404) throw new Error('status: '+r.status); if(!r.body.error) throw new Error('no error key'); if(r.body.code!==404) throw new Error('code: '+r.body.code);` },
+            { description: 'GET /crash returns 500 with error shape', code: `const r=await __requestAsync('GET','/crash'); if(r.status!==500) throw new Error('status: '+r.status); if(r.body.code!==500) throw new Error('code: '+r.body.code); if(!r.body.error) throw new Error('no error message');` },
+            { description: 'createError attaches statusCode and details', code: `const e=createError(422,'Unprocessable',['bad field']); if(e.statusCode!==422) throw new Error('statusCode: '+e.statusCode); if(e.message!=='Unprocessable') throw new Error('message: '+e.message); if(!Array.isArray(e.details)) throw new Error('details: '+e.details);` }
+          ]
+        },
+        {
+          id: 'ex-6-3', order: 3,
+          title: 'Pagination Pattern',
+          description: 'Never return unlimited records. Pagination is non-negotiable in production — it protects your DB, your network, and your users. Build it right once and reuse it everywhere.',
+          instructions: `Build a paginated API endpoint:
+
+1. \`paginate(items, page, limit)\` — helper that returns:
+   \`{ data: <sliced items>, pagination: { page, limit, total, totalPages, hasNext, hasPrev } }\`
+2. \`GET /posts\` — query params \`page\` (default 1) and \`limit\` (default 5, max 20). Returns paginated results from the POSTS array.
+
+Seed data — put this in your code:
+\`\`\`js
+const POSTS = Array.from({ length: 23 }, (_, i) => ({ id: i+1, title: 'Post ' + (i+1) }));
+\`\`\``,
+          initialCode: `const express = require('express');
+const app = express();
+
+const POSTS = Array.from({ length: 23 }, (_, i) => ({ id: i+1, title: 'Post ' + (i+1) }));
+
+function paginate(items, page, limit) {
+  // Slice items, return { data, pagination }
+}
+
+app.get('/posts', (req, res) => {
+  let page = parseInt(req.query.page) || 1;
+  let limit = parseInt(req.query.limit) || 5;
+  // Enforce max limit of 20
+  // Use paginate() and return result
+});
+
+app.listen(3000);`,
+          hints: [
+            'paginate: const total = items.length; const totalPages = Math.ceil(total / limit)',
+            'Slice: const data = items.slice((page-1)*limit, page*limit)',
+            'hasNext: page < totalPages; hasPrev: page > 1',
+            'Enforce max limit: limit = Math.min(limit, 20)',
+          ],
+          solution: `const express = require('express');
+const app = express();
+
+const POSTS = Array.from({ length: 23 }, (_, i) => ({ id: i+1, title: 'Post ' + (i+1) }));
+
+function paginate(items, page, limit) {
+  const total = items.length;
+  const totalPages = Math.ceil(total / limit);
+  const data = items.slice((page - 1) * limit, page * limit);
+  return { data, pagination: { page, limit, total, totalPages, hasNext: page < totalPages, hasPrev: page > 1 } };
+}
+
+app.get('/posts', (req, res) => {
+  let page = parseInt(req.query.page) || 1;
+  let limit = Math.min(parseInt(req.query.limit) || 5, 20);
+  if (page < 1) page = 1;
+  res.json(paginate(POSTS, page, limit));
+});
+
+app.listen(3000);`,
+          testMode: 'sync',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'Default pagination returns first page', code: `const r=__request('GET','/posts'); if(r.status!==200) throw new Error('status: '+r.status); if(!r.body.data||!Array.isArray(r.body.data)) throw new Error('no data array'); if(r.body.data.length!==5) throw new Error('default limit 5, got '+r.body.data.length);` },
+            { description: 'Pagination metadata is correct', code: `const r=__request('GET','/posts',{query:{page:'1',limit:'5'}}); const p=r.body.pagination; if(!p) throw new Error('no pagination key'); if(p.total!==23) throw new Error('total: '+p.total); if(p.totalPages!==5) throw new Error('totalPages: '+p.totalPages); if(p.hasNext!==true) throw new Error('hasNext should be true'); if(p.hasPrev!==false) throw new Error('hasPrev should be false on page 1');` },
+            { description: 'Page 2 has correct items', code: `const r=__request('GET','/posts',{query:{page:'2',limit:'5'}}); if(r.body.data[0].id!==6) throw new Error('page 2 first id: '+r.body.data[0].id); if(r.body.pagination.hasPrev!==true) throw new Error('page 2 hasPrev should be true');` },
+            { description: 'Last page has remaining items', code: `const r=__request('GET','/posts',{query:{page:'5',limit:'5'}}); if(r.body.data.length!==3) throw new Error('last page: '+r.body.data.length); if(r.body.pagination.hasNext!==false) throw new Error('last page hasNext should be false');` },
+            { description: 'Max limit enforced at 20', code: `const r=__request('GET','/posts',{query:{limit:'100'}}); if(r.body.pagination.limit>20) throw new Error('limit exceeds 20: '+r.body.pagination.limit);` }
+          ]
+        },
+        {
+          id: 'ex-6-4', order: 4,
+          title: 'Query Filtering & Sorting',
+          description: 'Real APIs let clients filter and sort data. Build a composable filter/sort system that reads from query params and applies them to an in-memory dataset.',
+          instructions: `Build \`GET /products\` that supports filtering and sorting via query params:
+
+- \`category\` — filter by exact match on product.category
+- \`minPrice\`, \`maxPrice\` — filter by numeric range on product.price
+- \`sort\` — sort field and direction: \`price:asc\`, \`price:desc\`, \`name:asc\` etc.
+- \`search\` — case-insensitive substring match on product.name
+
+Seed data:
+\`\`\`js
+const PRODUCTS = [
+  {id:1,name:'Laptop',category:'electronics',price:999},
+  {id:2,name:'Phone',category:'electronics',price:599},
+  {id:3,name:'Desk',category:'furniture',price:299},
+  {id:4,name:'Chair',category:'furniture',price:199},
+  {id:5,name:'Headphones',category:'electronics',price:149},
+];
+\`\`\``,
+          initialCode: `const express = require('express');
+const app = express();
+
+const PRODUCTS = [
+  {id:1,name:'Laptop',category:'electronics',price:999},
+  {id:2,name:'Phone',category:'electronics',price:599},
+  {id:3,name:'Desk',category:'furniture',price:299},
+  {id:4,name:'Chair',category:'furniture',price:199},
+  {id:5,name:'Headphones',category:'electronics',price:149},
+];
+
+app.get('/products', (req, res) => {
+  let results = [...PRODUCTS];
+  const { category, minPrice, maxPrice, sort, search } = req.query;
+
+  // Filter by category (exact match)
+  // Filter by minPrice / maxPrice (parse to number)
+  // Filter by search (case-insensitive name match)
+  // Sort by sort param ("field:direction")
+
+  res.json({ data: results, count: results.length });
+});
+
+app.listen(3000);`,
+          hints: [
+            'category filter: if (category) results = results.filter(p => p.category === category)',
+            'price range: if (minPrice) results = results.filter(p => p.price >= parseFloat(minPrice))',
+            'search: if (search) results = results.filter(p => p.name.toLowerCase().includes(search.toLowerCase()))',
+            'sort: const [field, dir] = sort.split(\':\'); results.sort((a,b) => dir===\'desc\' ? b[field]-a[field] : a[field]-b[field])',
+          ],
+          solution: `const express = require('express');
+const app = express();
+
+const PRODUCTS = [
+  {id:1,name:'Laptop',category:'electronics',price:999},
+  {id:2,name:'Phone',category:'electronics',price:599},
+  {id:3,name:'Desk',category:'furniture',price:299},
+  {id:4,name:'Chair',category:'furniture',price:199},
+  {id:5,name:'Headphones',category:'electronics',price:149},
+];
+
+app.get('/products', (req, res) => {
+  let results = [...PRODUCTS];
+  const { category, minPrice, maxPrice, sort, search } = req.query;
+  if (category) results = results.filter(p => p.category === category);
+  if (minPrice) results = results.filter(p => p.price >= parseFloat(minPrice));
+  if (maxPrice) results = results.filter(p => p.price <= parseFloat(maxPrice));
+  if (search) results = results.filter(p => p.name.toLowerCase().includes(search.toLowerCase()));
+  if (sort) {
+    const [field, dir] = sort.split(':');
+    results.sort((a, b) => {
+      const av = a[field], bv = b[field];
+      if (typeof av === 'string') return dir === 'desc' ? bv.localeCompare(av) : av.localeCompare(bv);
+      return dir === 'desc' ? bv - av : av - bv;
+    });
+  }
+  res.json({ data: results, count: results.length });
+});
+
+app.listen(3000);`,
+          testMode: 'sync',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'No filters returns all products', code: `const r=__request('GET','/products'); if(r.body.count!==5) throw new Error('count: '+r.body.count);` },
+            { description: 'Filter by category', code: `const r=__request('GET','/products',{query:{category:'furniture'}}); if(r.body.count!==2) throw new Error('furniture count: '+r.body.count); if(r.body.data.some(p=>p.category!=='furniture')) throw new Error('wrong category in results');` },
+            { description: 'Filter by price range', code: `const r=__request('GET','/products',{query:{minPrice:'200',maxPrice:'700'}}); if(r.body.data.some(p=>p.price<200||p.price>700)) throw new Error('price range wrong: '+r.body.data.map(p=>p.price).join(','));` },
+            { description: 'Search by name (case insensitive)', code: `const r=__request('GET','/products',{query:{search:'lap'}}); if(r.body.count!==1) throw new Error('search count: '+r.body.count); if(r.body.data[0].name!=='Laptop') throw new Error('wrong result: '+r.body.data[0].name);` },
+            { description: 'Sort by price ascending', code: `const r=__request('GET','/products',{query:{sort:'price:asc'}}); const prices=r.body.data.map(p=>p.price); for(let i=1;i<prices.length;i++) if(prices[i]<prices[i-1]) throw new Error('not sorted asc: '+prices);` },
+            { description: 'Combine filter and sort', code: `const r=__request('GET','/products',{query:{category:'electronics',sort:'price:desc'}}); if(r.body.data[0].name!=='Laptop') throw new Error('highest price electronics: '+r.body.data[0].name);` }
+          ]
+        },
+        {
+          id: 'ex-6-5', order: 5,
+          title: 'Response Serializers',
+          description: 'Your database models contain sensitive fields (password hashes, internal IDs, audit timestamps). Serializers ensure you never accidentally leak them — and give every API response a consistent shape.',
+          instructions: `Build a serializer system:
+
+1. \`createSerializer(allowedFields)\` — returns \`{ serialize(item), serializeMany(items) }\`. Only the keys in \`allowedFields\` are included in output.
+2. Create \`userSerializer\` with fields \`['id', 'email', 'role', 'createdAt']\` (no passwordHash!)
+3. Create \`postSerializer\` with fields \`['id', 'title', 'content', 'authorId', 'createdAt']\`
+4. Use them in:
+   - \`GET /users\` — returns serializeMany (from USER_DB)
+   - \`GET /users/:id\` — returns serialize (404 if not found)
+   - \`GET /posts\` — returns serializeMany (from POST_DB)
+
+Seed data is provided in initialCode.`,
+          initialCode: `const express = require('express');
+const app = express();
+
+const USER_DB = [
+  {id:1, email:'alice@x.com', role:'admin', passwordHash:'$2b$12$hash', createdAt:'2024-01-01'},
+  {id:2, email:'bob@x.com', role:'user', passwordHash:'$2b$12$hash2', createdAt:'2024-01-02'},
+];
+const POST_DB = [
+  {id:1, title:'Hello World', content:'First post', authorId:1, internal:'secret', createdAt:'2024-01-03'},
+];
+
+function createSerializer(allowedFields) {
+  // Return { serialize(item), serializeMany(items) }
+}
+
+const userSerializer = createSerializer(['id', 'email', 'role', 'createdAt']);
+const postSerializer = createSerializer(['id', 'title', 'content', 'authorId', 'createdAt']);
+
+app.get('/users', (req, res) => {
+  res.json(userSerializer.serializeMany(USER_DB));
+});
+
+app.get('/users/:id', (req, res) => {
+  const user = USER_DB.find(u => u.id === parseInt(req.params.id));
+  if (!user) return res.status(404).json({ error: 'Not found' });
+  res.json(userSerializer.serialize(user));
+});
+
+app.get('/posts', (req, res) => {
+  res.json(postSerializer.serializeMany(POST_DB));
+});
+
+app.listen(3000);`,
+          hints: [
+            'createSerializer: const serialize = (item) => { const out = {}; allowedFields.forEach(f => { if (f in item) out[f] = item[f]; }); return out; }',
+            'serializeMany: just items.map(serialize) — or items.map(item => serialize(item))',
+            'Use pick-by-allowlist: never whitelist by removing fields — always whitelist by including fields',
+          ],
+          solution: `const express = require('express');
+const app = express();
+
+const USER_DB = [
+  {id:1, email:'alice@x.com', role:'admin', passwordHash:'$2b$12$hash', createdAt:'2024-01-01'},
+  {id:2, email:'bob@x.com', role:'user', passwordHash:'$2b$12$hash2', createdAt:'2024-01-02'},
+];
+const POST_DB = [
+  {id:1, title:'Hello World', content:'First post', authorId:1, internal:'secret', createdAt:'2024-01-03'},
+];
+
+function createSerializer(allowedFields) {
+  const serialize = (item) => {
+    const out = {};
+    allowedFields.forEach(f => { if (f in item) out[f] = item[f]; });
+    return out;
+  };
+  return { serialize, serializeMany: (items) => items.map(serialize) };
+}
+
+const userSerializer = createSerializer(['id', 'email', 'role', 'createdAt']);
+const postSerializer = createSerializer(['id', 'title', 'content', 'authorId', 'createdAt']);
+
+app.get('/users', (req, res) => res.json(userSerializer.serializeMany(USER_DB)));
+app.get('/users/:id', (req, res) => {
+  const user = USER_DB.find(u => u.id === parseInt(req.params.id));
+  if (!user) return res.status(404).json({ error: 'Not found' });
+  res.json(userSerializer.serialize(user));
+});
+app.get('/posts', (req, res) => res.json(postSerializer.serializeMany(POST_DB)));
+app.listen(3000);`,
+          testMode: 'sync',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'Users list strips passwordHash', code: `const r=__request('GET','/users'); if(!Array.isArray(r.body)) throw new Error('should be array'); if(r.body[0].passwordHash!==undefined) throw new Error('passwordHash should be stripped'); if(!r.body[0].email) throw new Error('email should be present');` },
+            { description: 'Single user strips passwordHash', code: `const r=__request('GET','/users/1'); if(r.body.passwordHash!==undefined) throw new Error('passwordHash leaked'); if(r.body.email!=='alice@x.com') throw new Error('email: '+r.body.email);` },
+            { description: '404 for unknown user', code: `const r=__request('GET','/users/999'); if(r.status!==404) throw new Error('status: '+r.status);` },
+            { description: 'Posts strip internal field', code: `const r=__request('GET','/posts'); if(r.body[0].internal!==undefined) throw new Error('internal field leaked'); if(r.body[0].title!=='Hello World') throw new Error('title: '+r.body[0].title);` }
+          ]
+        }
+      ]
+    },
+
+    // ─── CHAPTER 7 ─── Production Patterns ───────────────────
+    {
+      id: 'ex-ch-7', order: 7,
+      title: 'Production Patterns',
+      description: 'The patterns that separate hobby apps from production systems: request IDs, CORS, health checks, config management, and rock-solid error handling.',
+      exercises: [
+        {
+          id: 'ex-7-1', order: 1,
+          title: 'Request ID Middleware',
+          description: 'Every request in production should carry a unique ID — it\'s how you correlate logs, trace bugs across microservices, and give support a reference to look up.',
+          instructions: `Build a request ID middleware system:
+
+1. \`requestId\` — middleware that generates a unique ID (use \`Math.random().toString(36).slice(2,10) + Date.now().toString(36)\`), attaches to \`req.id\`, and sets response header \`X-Request-Id\`.
+2. Apply \`requestId\` globally.
+3. Routes:
+   - \`GET /ping\` — returns \`{ requestId: req.id, message: 'pong' }\`
+   - \`GET /users\` — returns \`{ requestId: req.id, users: [] }\`
+4. Each request should get a DIFFERENT ID.`,
+          initialCode: `const express = require('express');
+const app = express();
+
+function requestId(req, res, next) {
+  // Generate ID, attach to req.id, set X-Request-Id header
+  next();
+}
+
+app.use(requestId);
+
+app.get('/ping', (req, res) => {
+  res.json({ requestId: req.id, message: 'pong' });
+});
+
+app.get('/users', (req, res) => {
+  res.json({ requestId: req.id, users: [] });
+});
+
+app.listen(3000);`,
+          hints: [
+            'req.id = Math.random().toString(36).slice(2,10) + Date.now().toString(36)',
+            'res.set(\'X-Request-Id\', req.id) — set the header before calling next()',
+            'The ID must be generated fresh per request (inside the middleware function, not outside it)',
+          ],
+          solution: `const express = require('express');
+const app = express();
+
+function requestId(req, res, next) {
+  req.id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+  res.set('X-Request-Id', req.id);
+  next();
+}
+
+app.use(requestId);
+
+app.get('/ping', (req, res) => res.json({ requestId: req.id, message: 'pong' }));
+app.get('/users', (req, res) => res.json({ requestId: req.id, users: [] }));
+
+app.listen(3000);`,
+          testMode: 'sync',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'GET /ping has requestId in body', code: `const r=__request('GET','/ping'); if(!r.body.requestId) throw new Error('no requestId in body: '+JSON.stringify(r.body)); if(r.body.message!=='pong') throw new Error('message: '+r.body.message);` },
+            { description: 'X-Request-Id header is set', code: `const r=__request('GET','/ping'); if(!r.headers||!r.headers['x-request-id']) throw new Error('X-Request-Id header missing; headers: '+JSON.stringify(r.headers));` },
+            { description: 'Each request gets a unique ID', code: `const r1=__request('GET','/ping'); const r2=__request('GET','/ping'); if(r1.body.requestId===r2.body.requestId) throw new Error('IDs should be unique, both got: '+r1.body.requestId);` },
+            { description: 'GET /users also has requestId', code: `const r=__request('GET','/users'); if(!r.body.requestId) throw new Error('no requestId on /users');` }
+          ]
+        },
+        {
+          id: 'ex-7-2', order: 2,
+          title: 'CORS Configuration',
+          description: 'CORS (Cross-Origin Resource Sharing) is the browser mechanism that controls which domains can call your API. Get it wrong and your frontend can\'t talk to your API. Get it too permissive and you\'re vulnerable to CSRF.',
+          instructions: `Build a \`cors(options)\` middleware factory:
+
+Options: \`{ origin: string | string[] | '*', methods: string[], credentials: boolean }\`
+
+The middleware must:
+1. Check the request's \`Origin\` header against the allowed origins. If \`origin: '*'\`, allow all. If an array, check inclusion.
+2. If allowed: set \`Access-Control-Allow-Origin\`, \`Access-Control-Allow-Methods\`, and \`Access-Control-Allow-Credentials\` (only if true) headers.
+3. If an HTTP OPTIONS preflight: respond 204 with no body (don't call next).
+4. If origin not allowed: respond 403 \`{ error: 'Origin not allowed' }\`.
+
+Apply \`cors({ origin: ['https://myapp.com', 'http://localhost:3000'], methods: ['GET','POST'], credentials: true })\` globally and add a \`GET /data\` route.`,
+          initialCode: `const express = require('express');
+const app = express();
+
+function cors(options) {
+  const { origin, methods = ['GET'], credentials = false } = options;
+  return (req, res, next) => {
+    const requestOrigin = req.headers.origin;
+    // Check if origin is allowed
+    // Set CORS headers
+    // Handle OPTIONS preflight
+    // If not allowed, return 403
+  };
+}
+
+app.use(cors({
+  origin: ['https://myapp.com', 'http://localhost:3000'],
+  methods: ['GET', 'POST'],
+  credentials: true
+}));
+
+app.get('/data', (req, res) => {
+  res.json({ data: 'hello' });
+});
+
+app.listen(3000);`,
+          hints: [
+            'Check allowed: const allowed = origin === \'*\' || (Array.isArray(origin) ? origin.includes(requestOrigin) : origin === requestOrigin)',
+            'If requestOrigin is undefined (non-browser request), you may choose to allow or block — for this exercise allow it (next())',
+            'Set header: res.set(\'Access-Control-Allow-Origin\', requestOrigin || \'*\')',
+            'Preflight: if (req.method === \'OPTIONS\') return res.status(204).send()',
+          ],
+          solution: `const express = require('express');
+const app = express();
+
+function cors(options) {
+  const { origin, methods = ['GET'], credentials = false } = options;
+  return (req, res, next) => {
+    const requestOrigin = req.headers.origin;
+    if (!requestOrigin) return next();
+    const allowed = origin === '*' || (Array.isArray(origin) ? origin.includes(requestOrigin) : origin === requestOrigin);
+    if (!allowed) return res.status(403).json({ error: 'Origin not allowed' });
+    res.set('Access-Control-Allow-Origin', requestOrigin);
+    res.set('Access-Control-Allow-Methods', methods.join(', '));
+    if (credentials) res.set('Access-Control-Allow-Credentials', 'true');
+    if (req.method === 'OPTIONS') return res.status(204).send();
+    next();
+  };
+}
+
+app.use(cors({ origin: ['https://myapp.com', 'http://localhost:3000'], methods: ['GET', 'POST'], credentials: true }));
+app.get('/data', (req, res) => res.json({ data: 'hello' }));
+app.listen(3000);`,
+          testMode: 'sync',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'Allowed origin gets CORS headers', code: `const r=__request('GET','/data',{headers:{origin:'https://myapp.com'}}); if(r.status!==200) throw new Error('status: '+r.status); if(!r.headers||!r.headers['access-control-allow-origin']) throw new Error('CORS header missing; headers: '+JSON.stringify(r.headers));` },
+            { description: 'Blocked origin gets 403', code: `const r=__request('GET','/data',{headers:{origin:'https://evil.com'}}); if(r.status!==403) throw new Error('should block evil.com, got: '+r.status);` },
+            { description: 'OPTIONS preflight returns 204', code: `const r=__request('OPTIONS','/data',{headers:{origin:'https://myapp.com'}}); if(r.status!==204) throw new Error('preflight should be 204: '+r.status);` },
+            { description: 'credentials header is set for allowed origin', code: `const r=__request('GET','/data',{headers:{origin:'http://localhost:3000'}}); if(!r.headers||r.headers['access-control-allow-credentials']!=='true') throw new Error('credentials header missing; headers: '+JSON.stringify(r.headers));` }
+          ]
+        },
+        {
+          id: 'ex-7-3', order: 3,
+          title: 'Health Check Endpoints',
+          description: 'Load balancers, Kubernetes, and monitoring tools all call /health to decide if your app is alive. A proper health check tells them exactly what\'s working and what\'s not.',
+          instructions: `Build two health check endpoints:
+
+1. \`GET /health\` — basic liveness check. Always returns 200:
+   \`{ status: 'ok', uptime: process.uptime(), version: '1.0.0', env: process.env.NODE_ENV || 'development' }\`
+
+2. \`GET /ready\` — readiness check. Simulates checking dependencies:
+   - Call \`checkDatabase()\` (a sync function that returns \`true\` or throws)
+   - Returns 200 \`{ status: 'ok', checks: { database: 'ok' } }\` if all pass
+   - Returns 503 \`{ status: 'degraded', checks: { database: 'error: <message>' } }\` if any check fails
+
+Implement \`checkDatabase()\` — a function that returns \`true\` by default. Provide it as a variable that can be overridden (so tests can make it throw).`,
+          initialCode: `const express = require('express');
+const app = express();
+
+// Override this in tests to simulate failure
+let checkDatabase = () => true;
+
+app.get('/health', (req, res) => {
+  // Return status, uptime, version, env
+});
+
+app.get('/ready', (req, res) => {
+  // Run checks, return ok or degraded
+});
+
+app.listen(3000);`,
+          hints: [
+            'process.uptime() returns seconds since Node started — available in sandbox',
+            'GET /health: always 200, just return the shape',
+            'GET /ready: wrap checkDatabase() in try/catch. If it throws, checks.database = \'error: \' + e.message and status = \'degraded\', res.status(503)',
+            'Expose checkDatabase so tests can override it: module-level let variable works; or window.__checkDatabase for sandbox testing',
+          ],
+          solution: `const express = require('express');
+const app = express();
+
+let checkDatabase = () => true;
+
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', uptime: process.uptime ? process.uptime() : 0, version: '1.0.0', env: 'development' });
+});
+
+app.get('/ready', (req, res) => {
+  const checks = {};
+  let healthy = true;
+  try { checkDatabase(); checks.database = 'ok'; }
+  catch(e) { checks.database = 'error: ' + e.message; healthy = false; }
+  res.status(healthy ? 200 : 503).json({ status: healthy ? 'ok' : 'degraded', checks });
+});
+
+app.listen(3000);`,
+          testMode: 'sync',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'GET /health returns 200 with status ok', code: `const r=__request('GET','/health'); if(r.status!==200) throw new Error('status: '+r.status); if(r.body.status!=='ok') throw new Error('body.status: '+r.body.status); if(!('version' in r.body)) throw new Error('no version');` },
+            { description: 'GET /ready returns ok when DB is healthy', code: `const r=__request('GET','/ready'); if(r.status!==200) throw new Error('status: '+r.status); if(r.body.status!=='ok') throw new Error('body.status: '+r.body.status); if(r.body.checks.database!=='ok') throw new Error('checks.database: '+r.body.checks.database);` },
+            { description: 'GET /ready returns 503 when DB fails', code: `checkDatabase=()=>{throw new Error('connection refused');}; const r=__request('GET','/ready'); checkDatabase=()=>true; if(r.status!==503) throw new Error('should 503 on DB failure: '+r.status); if(r.body.status!=='degraded') throw new Error('status: '+r.body.status); if(!r.body.checks.database.includes('error')) throw new Error('checks.database: '+r.body.checks.database);` }
+          ]
+        },
+        {
+          id: 'ex-7-4', order: 4,
+          title: 'Config Management Pattern',
+          description: 'Scattered process.env.X calls are a maintenance nightmare. A centralized config module gives you defaults, type coercion, required field validation, and a single place to look when something is misconfigured.',
+          instructions: `Build \`createConfig(schema)\` where schema defines configuration rules:
+\`\`\`js
+const config = createConfig({
+  PORT:        { default: 3000, type: 'number' },
+  NODE_ENV:    { default: 'development', type: 'string' },
+  JWT_SECRET:  { required: true, type: 'string' },
+  DB_POOL_SIZE: { default: 10, type: 'number' },
+});
+\`\`\`
+
+The function reads from \`process.env\`, applies rules:
+- \`default\`: use if env var not set
+- \`type\`: coerce the string value to 'number', 'boolean', or 'string'
+- \`required\`: if true and no value (after defaults), throw \`Error("Config error: <KEY> is required")\`
+
+Returns an object with all keys resolved.
+
+In the sandbox, \`process.env\` is available. Test by manipulating \`process.env\` directly.`,
+          initialCode: `function createConfig(schema) {
+  const config = {};
+
+  for (const [key, rules] of Object.entries(schema)) {
+    let value = process.env[key];
+
+    // Apply default if not set
+    // Coerce type (string env var → number/boolean)
+    // Throw if required and still missing
+
+    config[key] = value;
+  }
+
+  return config;
+}`,
+          hints: [
+            'Apply default: if (value === undefined || value === \'\') value = rules.default',
+            'Type coercion: if (rules.type === \'number\') value = Number(value); if (rules.type === \'boolean\') value = value === \'true\' || value === true',
+            'Required check: if (rules.required && (value === undefined || value === null || value === \'\')) throw new Error(\'Config error: \' + key + \' is required\')',
+            'Coerce BEFORE required check — if default is set, it satisfies required',
+          ],
+          solution: `function createConfig(schema) {
+  const config = {};
+  for (const [key, rules] of Object.entries(schema)) {
+    let value = process.env[key];
+    if (value === undefined || value === '') value = rules.default;
+    if (value !== undefined) {
+      if (rules.type === 'number') value = Number(value);
+      else if (rules.type === 'boolean') value = value === 'true' || value === true;
+      else value = String(value);
+    }
+    if (rules.required && (value === undefined || value === null || value === '')) {
+      throw new Error('Config error: ' + key + ' is required');
+    }
+    config[key] = value;
+  }
+  return config;
+}`,
+          testMode: 'sync',
+          tests: [
+            { description: 'Uses defaults when env var not set', code: `delete process.env.TEST_PORT; const c=createConfig({TEST_PORT:{default:4000,type:'number'}}); if(c.TEST_PORT!==4000) throw new Error('default: '+c.TEST_PORT);` },
+            { description: 'Reads from process.env', code: `process.env.MY_SECRET='supersecret'; const c=createConfig({MY_SECRET:{required:true,type:'string'}}); if(c.MY_SECRET!=='supersecret') throw new Error('env: '+c.MY_SECRET); delete process.env.MY_SECRET;` },
+            { description: 'Coerces string env var to number', code: `process.env.MY_PORT='8080'; const c=createConfig({MY_PORT:{type:'number',default:3000}}); if(typeof c.MY_PORT!=='number') throw new Error('should be number: '+typeof c.MY_PORT); if(c.MY_PORT!==8080) throw new Error('value: '+c.MY_PORT); delete process.env.MY_PORT;` },
+            { description: 'Throws on missing required with no default', code: `delete process.env.MUST_HAVE; let threw=false; try{createConfig({MUST_HAVE:{required:true,type:'string'}});}catch(e){threw=true; if(!e.message.includes('MUST_HAVE')) throw new Error('wrong error: '+e.message);} if(!threw) throw new Error('should throw on missing required');` },
+            { description: 'Default satisfies required', code: `delete process.env.WITH_DEFAULT; const c=createConfig({WITH_DEFAULT:{required:true,default:'fallback',type:'string'}}); if(c.WITH_DEFAULT!=='fallback') throw new Error('default: '+c.WITH_DEFAULT);` }
+          ]
+        },
+        {
+          id: 'ex-7-5', order: 5,
+          title: 'Full Error Handling Chain',
+          description: 'Production Express apps combine asyncHandler + custom errors + a global error handler into a seamless chain. Build it end-to-end and see how clean error handling can be.',
+          instructions: `Build a complete API with proper error handling throughout:
+
+1. \`createError(statusCode, message, details = null)\` — Error factory with statusCode and optional details
+2. \`asyncHandler(fn)\` — wraps async route handlers, forwards any thrown error to next(err)
+3. Global \`errorHandler\` — 4-param middleware responding with \`{ error, code, details, requestId: req.id || 'unknown' }\`
+4. \`requestId\` middleware — sets req.id to a short random string
+5. Routes:
+   - \`GET /items\` — returns \`[{id:1,name:'Widget'}]\`
+   - \`GET /items/:id\` — returns item or throws createError(404, 'Item not found') if id > 10
+   - \`POST /items\` — validates body has \`name\` field; throws createError(400,'name is required',{field:'name'}) if missing; returns created item with status 201
+   - \`GET /boom\` — throws a plain \`new Error('Unexpected failure')\` (should become 500)`,
+          initialCode: `const express = require('express');
+const app = express();
+app.use(express.json());
+
+function createError(statusCode, message, details = null) {
+}
+
+function asyncHandler(fn) {
+}
+
+function requestId(req, res, next) {
+  req.id = Math.random().toString(36).slice(2, 8);
+  next();
+}
+
+const errorHandler = (err, req, res, next) => {
+  // Respond with { error, code, details, requestId }
+};
+
+app.use(requestId);
+
+app.get('/items', asyncHandler(async (req, res) => {
+  res.json([{ id: 1, name: 'Widget' }]);
+}));
+
+app.get('/items/:id', asyncHandler(async (req, res) => {
+  const id = parseInt(req.params.id);
+  // Throw 404 if id > 10
+  res.json({ id, name: 'Item ' + id });
+}));
+
+app.post('/items', asyncHandler(async (req, res) => {
+  // Validate name, throw 400 if missing, return 201
+}));
+
+app.get('/boom', asyncHandler(async (req, res) => {
+  throw new Error('Unexpected failure');
+}));
+
+app.use(errorHandler);
+app.listen(3000);`,
+          hints: [
+            'createError: const e = new Error(message); e.statusCode = statusCode; e.details = details; return e',
+            'asyncHandler: (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next)',
+            'errorHandler: const code = err.statusCode || 500; res.status(code).json({ error: err.message, code, details: err.details||null, requestId: req.id||\'unknown\' })',
+            'POST /items: const {name} = req.body||{}; if(!name) throw createError(400,\'name is required\',{field:\'name\'}); res.status(201).json({id:2,name})',
+          ],
+          solution: `const express = require('express');
+const app = express();
+app.use(express.json());
+
+function createError(statusCode, message, details = null) {
+  const e = new Error(message);
+  e.statusCode = statusCode;
+  e.details = details;
+  return e;
+}
+
+function asyncHandler(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+
+function requestId(req, res, next) {
+  req.id = Math.random().toString(36).slice(2, 8);
+  next();
+}
+
+const errorHandler = (err, req, res, next) => {
+  const code = err.statusCode || 500;
+  res.status(code).json({ error: err.message || 'Internal Server Error', code, details: err.details || null, requestId: req.id || 'unknown' });
+};
+
+app.use(requestId);
+
+app.get('/items', asyncHandler(async (req, res) => res.json([{ id: 1, name: 'Widget' }])));
+
+app.get('/items/:id', asyncHandler(async (req, res) => {
+  const id = parseInt(req.params.id);
+  if (id > 10) throw createError(404, 'Item not found');
+  res.json({ id, name: 'Item ' + id });
+}));
+
+app.post('/items', asyncHandler(async (req, res) => {
+  const { name } = req.body || {};
+  if (!name) throw createError(400, 'name is required', { field: 'name' });
+  res.status(201).json({ id: 2, name });
+}));
+
+app.get('/boom', asyncHandler(async (req, res) => { throw new Error('Unexpected failure'); }));
+
+app.use(errorHandler);
+app.listen(3000);`,
+          testMode: 'async',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'GET /items returns item list', code: `const r=await __requestAsync('GET','/items'); if(r.status!==200) throw new Error('status: '+r.status); if(!Array.isArray(r.body)||r.body.length===0) throw new Error('should return array');` },
+            { description: 'GET /items/:id returns item for valid id', code: `const r=await __requestAsync('GET','/items/5'); if(r.status!==200) throw new Error('status: '+r.status); if(!r.body.id) throw new Error(JSON.stringify(r.body));` },
+            { description: 'GET /items/:id returns 404 for id > 10', code: `const r=await __requestAsync('GET','/items/99'); if(r.status!==404) throw new Error('status: '+r.status); if(r.body.code!==404) throw new Error('code: '+r.body.code); if(!r.body.requestId) throw new Error('no requestId in error');` },
+            { description: 'POST /items creates item when name provided', code: `const r=await __requestAsync('POST','/items',{body:{name:'Gadget'}}); if(r.status!==201) throw new Error('status: '+r.status); if(r.body.name!=='Gadget') throw new Error('name: '+r.body.name);` },
+            { description: 'POST /items returns 400 when name missing', code: `const r=await __requestAsync('POST','/items',{body:{}}); if(r.status!==400) throw new Error('status: '+r.status); if(r.body.details&&r.body.details.field!=='name') throw new Error('details: '+JSON.stringify(r.body.details));` },
+            { description: 'GET /boom returns 500 with error shape', code: `const r=await __requestAsync('GET','/boom'); if(r.status!==500) throw new Error('status: '+r.status); if(r.body.code!==500) throw new Error('code: '+r.body.code); if(!r.body.error) throw new Error('no error message');` }
           ]
         }
       ]
