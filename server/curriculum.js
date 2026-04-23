@@ -7,45 +7,62 @@ const MOCK_EXPRESS_SETUP = `
 const __routes = {};
 const __middleware = [];
 
-function express() {
+function __expressFactory() {
   const app = {
     _isMockApp: true,
     use: function(pathOrFn) {
       const fn = arguments[arguments.length - 1];
       if (typeof pathOrFn === 'string' && fn && fn._isMockRouter) {
-        // Mount router with prefix
-        const prefix = pathOrFn.replace(/\/$/, '');
+        // Mount router with prefix — Router('/'  at '/users') → '/users'
+        const prefix = pathOrFn.endsWith('/') ? pathOrFn.slice(0, -1) : pathOrFn;
         Object.keys(fn._routes).forEach(key => {
-          const [m, p] = key.split('|||');
-          __routes[m + '|||' + prefix + p] = fn._routes[key];
+          const sep = key.indexOf('|||');
+          const m = key.slice(0, sep), p = key.slice(sep + 3);
+          const full = (prefix && p === '/') ? prefix : prefix + p;
+          __routes[m + '|||' + full] = fn._routes[key];
         });
       } else if (typeof pathOrFn === 'function') {
         __middleware.push(pathOrFn);
+      } else if (typeof fn === 'function' && typeof pathOrFn === 'string') {
+        __middleware.push(fn);
       }
       return app;
     },
-    get:    function(p, ...h) { __routes['GET|||'+p]    = h[h.length-1]; return app; },
-    post:   function(p, ...h) { __routes['POST|||'+p]   = h[h.length-1]; return app; },
-    put:    function(p, ...h) { __routes['PUT|||'+p]    = h[h.length-1]; return app; },
-    delete: function(p, ...h) { __routes['DELETE|||'+p] = h[h.length-1]; return app; },
-    patch:  function(p, ...h) { __routes['PATCH|||'+p]  = h[h.length-1]; return app; },
+    get:    function(p, ...h) { __routes['GET|||'+p]    = h; return app; },
+    post:   function(p, ...h) { __routes['POST|||'+p]   = h; return app; },
+    put:    function(p, ...h) { __routes['PUT|||'+p]    = h; return app; },
+    delete: function(p, ...h) { __routes['DELETE|||'+p] = h; return app; },
+    patch:  function(p, ...h) { __routes['PATCH|||'+p]  = h; return app; },
     listen: function(port, cb) { if (cb) cb(); return { close: function() {} }; }
   };
   return app;
 }
-express.json = function() { return function(r,rs,n){ if(n)n(); }; };
-express.urlencoded = function() { return function(r,rs,n){ if(n)n(); }; };
-express.Router = function() {
+__expressFactory.json = function() { return function(r,rs,n){ if(n)n(); }; };
+__expressFactory.urlencoded = function() { return function(r,rs,n){ if(n)n(); }; };
+__expressFactory.Router = function() {
   const r = { _isMockRouter: true, _routes: {} };
-  r.get    = function(p,...h){ r._routes['GET|||'+p]    = h[h.length-1]; return r; };
-  r.post   = function(p,...h){ r._routes['POST|||'+p]   = h[h.length-1]; return r; };
-  r.put    = function(p,...h){ r._routes['PUT|||'+p]    = h[h.length-1]; return r; };
-  r.delete = function(p,...h){ r._routes['DELETE|||'+p] = h[h.length-1]; return r; };
-  r.use    = function(){ return r; };
+  r.get    = function(p,...h){ r._routes['GET|||'+p]    = h; return r; };
+  r.post   = function(p,...h){ r._routes['POST|||'+p]   = h; return r; };
+  r.put    = function(p,...h){ r._routes['PUT|||'+p]    = h; return r; };
+  r.delete = function(p,...h){ r._routes['DELETE|||'+p] = h; return r; };
+  r.patch  = function(p,...h){ r._routes['PATCH|||'+p]  = h; return r; };
+  // Router.use('/prefix', subRouter) merges sub-router routes with prefix
+  r.use = function(prefixOrSub, sub) {
+    if (typeof prefixOrSub === 'string' && sub && sub._isMockRouter) {
+      const prefix = prefixOrSub.endsWith('/') ? prefixOrSub.slice(0,-1) : prefixOrSub;
+      Object.keys(sub._routes).forEach(key => {
+        const sep = key.indexOf('|||');
+        const m = key.slice(0, sep), p = key.slice(sep + 3);
+        const full = (prefix && p === '/') ? prefix : prefix + p;
+        r._routes[m + '|||' + full] = sub._routes[key];
+      });
+    }
+    return r;
+  };
   return r;
 };
 const require = function(mod) {
-  if (mod === 'express') return express;
+  if (mod === 'express') return __expressFactory;
   if (mod === 'path') return { join: (...a) => a.join('/'), resolve: (...a) => '/'+a.join('/') };
   throw new Error('Module "' + mod + '" unavailable in sandbox. Only "express" is supported.');
 };
@@ -62,52 +79,97 @@ function __matchPath(pattern, actual) {
   return params;
 }
 
-function __request(method, path, options) {
-  options = options || {};
-  const queryObj = options.query || {};
-  const bodyObj  = options.body  || {};
-  const headers  = options.headers || {};
-  method = method.toUpperCase();
-
-  let handler = null;
-  let params  = {};
-
-  const exactKey = method + '|||' + path;
-  if (__routes[exactKey]) {
-    handler = __routes[exactKey];
-  } else {
-    for (const key of Object.keys(__routes)) {
-      const [m, p] = key.split('|||');
-      if (m !== method) continue;
-      const matched = __matchPath(p, path);
-      if (matched !== null) { handler = __routes[key]; params = matched; break; }
-    }
+function __findRoute(method, path) {
+  const key = method + '|||' + path;
+  if (__routes[key]) return { handlers: __routes[key], params: {} };
+  for (const k of Object.keys(__routes)) {
+    const sep = k.indexOf('|||');
+    if (k.slice(0, sep) !== method) continue;
+    const params = __matchPath(k.slice(sep + 3), path);
+    if (params !== null) return { handlers: __routes[k], params };
   }
+  return null;
+}
 
-  if (!handler) return { status: 404, body: { error: 'No route: ' + method + ' ' + path } };
-
-  let responseBody = null;
-  let responseStatus = 200;
-  const resObj = {
+function __makeCtx(method, path, params, options) {
+  const headers = (options && options.headers) || {};
+  let body = null, status = 200;
+  const res = {
     _status: 200,
     status: function(c) { this._status = c; return this; },
-    json:   function(d) { responseBody = d; responseStatus = this._status; return this; },
-    send:   function(d) { responseBody = d; responseStatus = this._status; return this; },
+    json:   function(d) { body = d; status = this._status; return this; },
+    send:   function(d) { body = d; status = this._status; return this; },
     set:    function()  { return this; },
-    redirect: function(url) { responseStatus = 302; responseBody = url; return this; },
-    end:    function(d) { if(d) responseBody = d; responseStatus = this._status; return this; },
+    redirect: function(url) { status = 302; body = url; return this; },
+    end:    function(d) { if (d !== undefined) body = d; status = this._status; return this; }
   };
-  const reqObj = { method, path, params, query: queryObj, body: bodyObj, headers };
+  const req = {
+    method, path, params,
+    query:   (options && options.query)  || {},
+    body:    (options && options.body)   || {},
+    headers: headers,
+    ip:      headers['x-forwarded-for'] || headers['x-real-ip'] || '127.0.0.1'
+  };
+  return { req, res, result: function() { return { status: status, body: body }; } };
+}
 
-  // Run global middleware first
-  let idx = 0;
+// Synchronous request simulator.
+// Runs full middleware + route handler chain. Skips 4-param (error) handlers in
+// normal flow; on next(err) or a thrown error, hands off to the first error handler.
+function __request(method, path, options) {
+  method = method.toUpperCase();
+  const route = __findRoute(method, path);
+  if (!route) return { status: 404, body: { error: 'No route: ' + method + ' ' + path } };
+  const ctx = __makeCtx(method, path, route.params, options);
+  const normal = __middleware.filter(h => h.length < 4).concat(route.handlers.filter(h => h.length < 4));
+  const errors = __middleware.filter(h => h.length >= 4).concat(route.handlers.filter(h => h.length >= 4));
+  let caught = null, i = 0;
   function next(err) {
-    if (err) { responseStatus = 500; responseBody = { error: err.message || err }; return; }
-    if (idx < __middleware.length) { __middleware[idx++](reqObj, resObj, next); }
-    else handler(reqObj, resObj, next);
+    if (err) { caught = err; return; }
+    if (i < normal.length) { const fn = normal[i++]; try { fn(ctx.req, ctx.res, next); } catch(e) { caught = e; } }
   }
   next();
-  return { status: responseStatus, body: responseBody };
+  if (caught) {
+    if (errors.length) { try { errors[0](caught, ctx.req, ctx.res, function(){}); } catch(_){} }
+    else ctx.res.status(caught.statusCode || 500).json({ error: caught.message || String(caught) });
+  }
+  return ctx.result();
+}
+
+// Async request simulator — use for exercises that involve async route handlers
+// (e.g. asyncHandler wrappers). Awaits each handler so Promise-based errors are
+// caught and forwarded to error middleware correctly.
+async function __requestAsync(method, path, options) {
+  method = method.toUpperCase();
+  const route = __findRoute(method, path);
+  if (!route) return { status: 404, body: { error: 'No route: ' + method + ' ' + path } };
+  const ctx = __makeCtx(method, path, route.params, options);
+  const normal = __middleware.filter(h => h.length < 4).concat(route.handlers.filter(h => h.length < 4));
+  const errors = __middleware.filter(h => h.length >= 4).concat(route.handlers.filter(h => h.length >= 4));
+  let caught = null;
+  for (const fn of normal) {
+    const out = await new Promise(function(resolve) {
+      let done = false;
+      const localNext = function(err) { if (done) return; done = true; resolve(err ? { err: err } : { next: true }); };
+      let ret;
+      try { ret = fn(ctx.req, ctx.res, localNext); }
+      catch(e) { if (!done) { done = true; resolve({ err: e }); } return; }
+      if (ret && typeof ret.then === 'function') {
+        ret.then(function() { if (!done) { done = true; resolve({ ok: true }); } })
+           .catch(function(e) { if (!done) { done = true; resolve({ err: e }); } });
+      } else if (!done) {
+        done = true; resolve({ ok: true });
+      }
+    });
+    if (out.err) { caught = out.err; break; }
+    if (out.ok) break; // handler responded without calling next()
+    // out.next === true: continue to next handler
+  }
+  if (caught) {
+    if (errors.length) { try { await Promise.resolve(errors[0](caught, ctx.req, ctx.res, function(){})); } catch(_){} }
+    else ctx.res.status(caught.statusCode || 500).json({ error: caught.message || String(caught) });
+  }
+  return ctx.result();
 }
 `;
 
@@ -854,7 +916,7 @@ function withTimeout(promise, ms) {
             { description: 'fetchData returns json on success', code: `const data = await fetchData('/ok', ()=>Promise.resolve({ok:true,json:()=>Promise.resolve({id:1})})); if(!data||data.id!==1) throw new Error('got: '+JSON.stringify(data));` },
             { description: 'withRetry retries on failure', code: `let calls=0; const flaky=async()=>{calls++;if(calls<3)throw new Error('fail');return 'ok';}; const r=await withRetry(flaky,3); if(r!=='ok') throw new Error(r); if(calls!==3) throw new Error('should have called 3 times, called '+calls);` },
             { description: 'safeAsync never throws', code: `const safe=safeAsync(async x=>{ if(x<0) throw new Error('neg'); return x*2; }); const [r,e]=await safe(5); if(r!==10||e!==null) throw new Error(JSON.stringify([r,String(e)])); const [r2,e2]=await safe(-1); if(r2!==null||!e2) throw new Error(JSON.stringify([r2,String(e2)]));` },
-            { description: 'withTimeout rejects slow promises', code: `let err=null; try { await withTimeout(new Promise(r=>setTimeout(r,1000)), 50); } catch(e){ err=e; } if(!err) throw new Error('should have timed out');` }
+            { description: 'withTimeout rejects slow promises', code: `let err=null; try { await withTimeout(new Promise(()=>{}), 50); } catch(e){ err=e; } if(!err) throw new Error('should have timed out');` }
           ]
         },
         {
@@ -1486,12 +1548,12 @@ app.use(function errorHandler(err, req, res, next) {
 });
 
 app.listen(3000);`,
-          testMode: 'sync',
+          testMode: 'async',
           sandboxSetup: MOCK_EXPRESS_SETUP,
           tests: [
-            { description: 'Valid user ID returns 200', code: `const r=__request('GET','/users/5'); if(r.status!==200) throw new Error('status '+r.status); if(!r.body||!r.body.userId) throw new Error(JSON.stringify(r.body));` },
-            { description: 'ID < 1 returns 400 error', code: `const r=__request('GET','/users/0'); if(r.status!==400) throw new Error('should be 400, got '+r.status); if(!r.body||!r.body.error) throw new Error(JSON.stringify(r.body));` },
-            { description: 'ID > 100 returns 404 error', code: `const r=__request('GET','/users/999'); if(r.status!==404) throw new Error('should be 404, got '+r.status);` }
+            { description: 'Valid user ID returns 200', code: `const r=await __requestAsync('GET','/users/5'); if(r.status!==200) throw new Error('status '+r.status); if(!r.body||!r.body.userId) throw new Error(JSON.stringify(r.body));` },
+            { description: 'ID < 1 returns 400 error', code: `const r=await __requestAsync('GET','/users/0'); if(r.status!==400) throw new Error('should be 400, got '+r.status); if(!r.body||!r.body.error) throw new Error(JSON.stringify(r.body));` },
+            { description: 'ID > 100 returns 404 error', code: `const r=await __requestAsync('GET','/users/999'); if(r.status!==404) throw new Error('should be 404, got '+r.status);` }
           ]
         },
         {

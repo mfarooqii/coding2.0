@@ -5,6 +5,7 @@
     "@monaco-editor/react": "^4.7.0",
     "bcrypt": "^6.0.0",
     "concurrently": "^8.2.2",
+    "express": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
     "mongodb-memory-server": "^11.0.1"
   },
