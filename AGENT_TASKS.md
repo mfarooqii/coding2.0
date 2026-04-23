@@ -1,16 +1,31 @@
 # 🤖 Agent Tasks
 
-> **How this file works:** At the start of every session, the AI agent reads this file to understand:
-> - What ticket is currently in-flight
-> - What tasks are done vs pending
-> - What decisions were made and why
->
-> At the end of each session, the agent updates this file with:
-> - Tasks completed
-> - Decisions made
-> - What's next
->
-> This is the handoff doc between sessions. Treat it like a shift log.
+> **⚠️ Read [`AGENT_START_HERE.md`](./AGENT_START_HERE.md) before this file.**
+> That's the master guide. This file is the shift log — what was done, what's next, and why.
+
+---
+
+## 📋 Update Protocol — Follow This Every Session
+
+**When you START a session / pick up a ticket:**
+1. Add a `## 🔄 Session N — [title] (IN PROGRESS)` entry at the bottom of this file
+2. Update `ticket.md` — set Status to `In Progress 🔄`
+3. Update `TICKETS_BACKLOG.md` — change ticket status from `🔴 Not started` → `🔄 In Progress (Session N)`
+
+**When you COMPLETE a task inside a session:**
+1. Check it off in `ticket.md` acceptance criteria: `- [x]`
+2. Add it to this file's session "Completed" list
+
+**When you FINISH a ticket:**
+1. Change this file's session header: `🔄 IN PROGRESS` → `✅ COMPLETE`
+2. Update `ticket.md` Status to `Done ✅`
+3. Update `TICKETS_BACKLOG.md` ticket status to `✅ Done (Session N)`
+4. Update `EXERCISE_CHECKLIST.md` coverage table if exercises were added
+5. Run `cd server && npm test` — must be green before Done
+
+**When you discover something new (bug, pattern, gotcha):**
+- Add it to `CODEBASE_GUIDE.md §9 (Pitfalls)` or `§5 (Tests)` immediately
+- Add to "Bugs fixed" table in this session's entry
 
 ---
 
@@ -124,17 +139,50 @@
 
 ---
 
+## ✅ Session 5 — Unblock Feature + Agent Docs (COMPLETE)
+
+**Ticket:** UX + Documentation improvements
+**Goal:** Let students jump to any exercise without being blocked; establish proper agent onboarding
+
+### Completed:
+- [x] Added `markAllComplete(courseId, exerciseIds)` to `progressStore.jsx`
+- [x] Added `markUpToComplete(courseId, exerciseId, allIds)` to `progressStore.jsx`
+- [x] Added 🔓 "Unlock All" button to Workspace sidebar header
+- [x] Changed locked exercise behavior: clicking any locked exercise now marks all before it as done and navigates there (▶ icon + tooltip)
+- [x] Created `TICKETS_BACKLOG.md` — 3 full tickets: T1 Express complete, T2 JS complete, T3 Angular new course
+- [x] Created `AGENT_START_HERE.md` — master agent onboarding guide with reading order, file map, mark protocol, rules
+- [x] Updated `AGENT_TASKS.md` — added update protocol section, this session entry
+- [x] Updated `TICKETS_BACKLOG.md` — added ticket status markers + pick-up instructions
+- [x] Updated `EXERCISE_CHECKLIST.md` — added "update this file" instructions
+- [x] Client build verified: 48 modules, 0 errors ✅
+
+### Decisions made:
+- `AGENT_START_HERE.md` is the new mandatory first-read for every agent session
+- Locked exercises show ▶ icon (not 🔒) to signal they're clickable
+- Sidebar re-renders after unlock via `setChapters([...chapters])` shallow copy (forces re-read of localStorage)
+
+### Next session:
+- Pick up Ticket 1 (Complete Express.js course) from `TICKETS_BACKLOG.md`
+- Start with Ch11 SAML exercises (ex-11-1 to ex-11-3) — pure JS, no sandboxSetup
+- Follow the 7-step course addition flow from `CODEBASE_GUIDE.md §4`
+
+---
+
 ## Architecture Quick Reference
+
+> **See `AGENT_START_HERE.md §2` for the full file map.**
 
 ```
 server/curriculum.js     — ALL exercise data (MOCK_EXPRESS_SETUP + courses)
 server/utils/testRunner.js — VM sandbox engine
-server/test/smoke.test.js  — 52+ test suite (auto-discovers from curriculum)
-server/routes/adminRoutes.js — POST /api/admin/smoke-tests (powers UI)
+server/test/smoke.test.js  — smoke test suite (auto-discovers from curriculum)
+server/routes/adminRoutes.js — SSE + POST /api/admin/smoke-tests
 client/src/pages/SmokeTests.jsx — Smoke test dashboard UI
+AGENT_START_HERE.md      ← READ FIRST every session
 EXERCISE_CHECKLIST.md    — Rules for adding exercises
 ticket.md                — Current work ticket (fill before coding)
 EXPRESS_COURSE_PLAN.md   — 10-part course design doc
+TICKETS_BACKLOG.md       — All planned future tickets
 ```
 
 **Smoke test command:**

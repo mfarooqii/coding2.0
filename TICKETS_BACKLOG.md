@@ -1,10 +1,42 @@
 # 🎫 Tickets Backlog
 
-> **Before touching any ticket:** Read [`CODEBASE_GUIDE.md`](./CODEBASE_GUIDE.md) end-to-end first.
-> It covers the full architecture, how to add courses and exercises, how to write validation tests,
-> how the VM sandbox works, and the 10 most common pitfalls. Skipping it will cost you more time than reading it.
->
-> Update [`ticket.md`](./ticket.md) at the start of each session with the current ticket's scope, acceptance criteria, and smoke test checklist.
+> **⚠️ Read [`AGENT_START_HERE.md`](./AGENT_START_HERE.md) before picking up any ticket.**
+> That file explains the full protocol: what to read, how to mark work, and the non-negotiable rules.
+
+> **Before touching a ticket:** Also read [`CODEBASE_GUIDE.md`](./CODEBASE_GUIDE.md) — full architecture,
+> how to add courses/exercises, validation rules, the VM sandbox, and the 10 most common pitfalls.
+
+---
+
+## 🔖 How to Use This File
+
+### When you PICK UP a ticket:
+1. Change the ticket's `**Status:**` line to `🔄 In Progress (Session N)`
+2. Copy the ticket's acceptance criteria into [`ticket.md`](./ticket.md)
+3. Add a session entry to [`AGENT_TASKS.md`](./AGENT_TASKS.md) with `🔄 IN PROGRESS`
+4. Start coding — follow the steps exactly as listed in the ticket
+
+### When you COMPLETE a ticket:
+1. Change the ticket's `**Status:**` line to `✅ Done (Session N)`
+2. Check off all items in the ticket's "Done When" list: `- [x]`
+3. Update [`AGENT_TASKS.md`](./AGENT_TASKS.md) session entry to `✅ COMPLETE`
+4. Update [`EXERCISE_CHECKLIST.md`](./EXERCISE_CHECKLIST.md) coverage table with new exercises
+5. Update `AGENT_START_HERE.md §4` (Current State Snapshot)
+6. Run `cd server && npm test` — must be green ✅
+
+### When you UPDATE a ticket (scope changes, new info):
+- Edit the ticket in this file directly — keep it accurate
+- Note what changed and why in [`AGENT_TASKS.md`](./AGENT_TASKS.md)
+
+---
+
+## Ticket Status Summary
+
+| Ticket | Status | Next action |
+|--------|--------|------------|
+| T1 — Complete Express.js | 🔶 Open (Ch1–Ch10 exist, gaps remain) | Start with ex-11-1 SAML |
+| T2 — Complete JavaScript | 🔴 Not started | Start after T1 is done |
+| T3 — Angular Course | 🔴 Not started | Start after T2 is done |
 
 ---
 
@@ -361,4 +393,14 @@ Each ticket should be treated as its own work session. Update `ticket.md` at the
 
 ---
 
-*Last updated: Session 5 — Unblock feature added, backlog documented*
+## 📝 Keeping This File Accurate
+
+This file must stay accurate. When you work on a ticket:
+- **Mark it started** — change Status to `🔄 In Progress (Session N)` when you pick it up
+- **Check off done items** — update `- [ ]` to `- [x]` in "Done When" as you complete each step
+- **Mark it done** — change Status to `✅ Done (Session N)` when all checks pass
+- **Add new tickets** — if a new piece of work is identified during a session, add it here before starting
+
+---
+
+*Last updated: Session 5 — Unblock feature added, agent docs system created*

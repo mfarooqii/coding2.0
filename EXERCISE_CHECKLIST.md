@@ -1,7 +1,19 @@
 # Exercise Checklist
 
+> **⚠️ Read [`AGENT_START_HERE.md`](./AGENT_START_HERE.md) before adding any exercises.**
+> It has the reading order and update protocol that every agent must follow.
+
 Every exercise added to this platform **must pass both smoke tests** before being merged.
 No exceptions. This ensures exercises accept _any_ correct solution and reject clearly wrong ones.
+
+---
+
+## 📝 Keeping This File Accurate
+
+**When you add exercises:** Update the "Current exercise coverage" table at the bottom of this file.
+Add the new rows immediately — don't defer it. A stale table misleads the next agent.
+
+**When you change the smoke test rules:** Update the rules tables in this file.
 
 ---
 
@@ -94,23 +106,30 @@ Smoke tests are the final gate before a ticket is considered done:
 
 ## Current exercise coverage
 
-| Course | Chapter | Exercises |
-|--------|---------|-----------|
-| JavaScript Mastery | Ch1: Variables, Types & Scope | js-1-1, js-1-2, js-1-3 |
-| JavaScript Mastery | Ch2: Functions & Closures | js-2-1, js-2-2, js-2-3, js-2-4 |
-| JavaScript Mastery | Ch3: Arrays, Objects & Functional Patterns | js-3-1, js-3-2, js-3-3 |
-| JavaScript Mastery | Ch4: Async JavaScript | js-4-1, js-4-2, js-4-3 |
-| JavaScript Mastery | Ch5: Classes, OOP & Modern Patterns | js-5-1, js-5-2 |
-| JavaScript Mastery | Ch6: Error Handling & Debugging | js-6-1, js-6-2, js-6-3, js-6-4 |
-| Express.js Mastery | Ch1: Express Basics & Routing | ex-1-1, ex-1-2, ex-1-3, ex-1-4 |
-| Express.js Mastery | Ch2: Middleware | ex-2-1, ex-2-2, ex-2-3 |
-| Express.js Mastery | Ch3: REST API Design | ex-3-1, ex-3-2 |
-| Express.js Mastery | Ch4: Real-World Patterns | ex-4-1, ex-4-2 |
-| Express.js Mastery | Ch5: Authentication & Security | ex-5-1, ex-5-2, ex-5-3, ex-5-4, ex-5-5, ex-5-6 |
-| Express.js Mastery | Ch6: API Design Excellence | ex-6-1, ex-6-2, ex-6-3, ex-6-4, ex-6-5 |
-| Express.js Mastery | Ch7: Production Patterns | ex-7-1, ex-7-2, ex-7-3, ex-7-4, ex-7-5 |
-| Express.js Mastery | Ch8: Node.js Internals | ex-8-1, ex-8-2, ex-8-3, ex-8-4 |
-| Express.js Mastery | Ch9: Architecture Patterns | ex-9-1, ex-9-2, ex-9-3 |
-| Express.js Mastery | Ch10: OIDC Fundamentals | ex-10-1, ex-10-2, ex-10-3 |
+> **⚠️ Update this table whenever exercises are added.** Add the row, update the total count.
 
-**Total: 56 exercises — 112 smoke test checks (ACCEPT + REJECT each)**
+| Course | Chapter | Exercises | Status |
+|--------|---------|-----------|--------|
+| JavaScript Mastery | Ch1: Variables, Types & Scope | js-1-1, js-1-2, js-1-3 | ✅ |
+| JavaScript Mastery | Ch2: Functions & Closures | js-2-1, js-2-2, js-2-3, js-2-4 | ✅ |
+| JavaScript Mastery | Ch3: Arrays, Objects & Functional Patterns | js-3-1, js-3-2, js-3-3 | ✅ |
+| JavaScript Mastery | Ch4: Async JavaScript | js-4-1, js-4-2, js-4-3 | ✅ |
+| JavaScript Mastery | Ch5: Classes, OOP & Modern Patterns | js-5-1, js-5-2 | ✅ |
+| JavaScript Mastery | Ch6: Error Handling & Debugging | js-6-1, js-6-2, js-6-3, js-6-4 | ✅ |
+| JavaScript Mastery | Ch7–Ch11 | *planned — see TICKETS_BACKLOG.md T2* | 🔴 |
+| Express.js Mastery | Ch1: Express Basics & Routing | ex-1-1, ex-1-2, ex-1-3, ex-1-4 | ✅ |
+| Express.js Mastery | Ch2: Middleware | ex-2-1, ex-2-2, ex-2-3 | ✅ |
+| Express.js Mastery | Ch3: REST API Design | ex-3-1, ex-3-2 | ✅ |
+| Express.js Mastery | Ch4: Real-World Patterns | ex-4-1, ex-4-2 | ✅ |
+| Express.js Mastery | Ch5: Authentication & Security | ex-5-1, ex-5-2, ex-5-3, ex-5-4, ex-5-5, ex-5-6 | ✅ |
+| Express.js Mastery | Ch6: API Design Excellence | ex-6-1, ex-6-2, ex-6-3, ex-6-4, ex-6-5 | ✅ |
+| Express.js Mastery | Ch7: Production Patterns | ex-7-1, ex-7-2, ex-7-3, ex-7-4, ex-7-5 | ✅ |
+| Express.js Mastery | Ch8: Node.js Internals | ex-8-1, ex-8-2, ex-8-3, ex-8-4 | ✅ |
+| Express.js Mastery | Ch9: Architecture Patterns | ex-9-1, ex-9-2, ex-9-3 | ✅ |
+| Express.js Mastery | Ch10: OIDC Fundamentals | ex-10-1, ex-10-2, ex-10-3 | ✅ |
+| Express.js Mastery | Ch11–Ch14 | *planned — see TICKETS_BACKLOG.md T1* | 🔴 |
+| Angular Mastery | Ch1–Ch10 | *planned — see TICKETS_BACKLOG.md T3* | 🔴 |
+
+**Currently active: 37 Express + 25 JS = 62 exercises — 124 smoke test checks**
+
+> The `npm test` output will always show the live count — use that as the authoritative number.

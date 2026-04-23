@@ -1,8 +1,11 @@
 # 🗺️ Codebase Guide for AI Agents
 
-> **Read this file first.** Before touching any code, read this document end-to-end.
-> It contains the complete mental model of how this platform works, what can go wrong,
-> and the exact steps to add courses, exercises, validation, and frontend display.
+> **Read [`AGENT_START_HERE.md`](./AGENT_START_HERE.md) first** — it tells you the reading order
+> and update protocol. This file is Step 4 in that sequence (the technical deep-dive).
+>
+> **When you find new pitfalls or patterns while working:** Update this file immediately.
+> Add pitfalls to §9, update §5 if you discover a new test pattern, update §3 if the
+> course-adding steps change. A stale guide is worse than no guide.
 
 ---
 
