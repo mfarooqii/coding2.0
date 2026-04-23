@@ -8,53 +8,54 @@
 
 ## Ticket
 
-**Title:** Add 20 new exercises — JS Ch6 + Express Ch5/6/7
+**Title:** Add 10 exercises (Ch8–Ch10) + fix smoke test UI flash + update Ch1-4 tone
 
-**Type:** `exercise`
+**Type:** `exercise + bug + ux`
 
 **Goal:**
-Expand the course from 26 exercises to 46 by adding JavaScript Ch6 (Error Handling & Debugging) and Express Ch5 (Auth), Ch6 (API Design), Ch7 (Production Patterns).
+Expand the course from 46 to 56 exercises (Ch8: Node.js Internals, Ch9: Architecture Patterns, Ch10: OIDC Fundamentals). Fix the smoke test UI "flash" bug using SSE streaming. Improve exercise descriptions in Ch1-Ch4 to match the course's casual, motivating tone.
 
 ---
 
 ## Acceptance Criteria
 
-- [x] JavaScript Ch6 added: js-6-1 (Custom Errors), js-6-2 (Async Patterns), js-6-3 (Generators), js-6-4 (Debugging Detective)
-- [x] Express Ch5 added: ex-5-1 (bcrypt), ex-5-2 (JWT), ex-5-3 (Auth Middleware), ex-5-4 (RBAC), ex-5-5 (Refresh Tokens), ex-5-6 (Token Introspection)
-- [x] Express Ch6 added: ex-6-1 (Validation), ex-6-2 (Error Responses), ex-6-3 (Pagination), ex-6-4 (Filtering/Sorting), ex-6-5 (Serializers)
-- [x] Express Ch7 added: ex-7-1 (Request ID), ex-7-2 (CORS), ex-7-3 (Health Checks), ex-7-4 (Config), ex-7-5 (Error Chain)
-- [x] `MOCK_EXPRESS_SETUP` extended with JWT + bcrypt mocks
-- [x] `process.env` + `process.uptime()` available in VM sandbox
-- [x] Response headers (`res.set()`) captured and returned in test results
-- [x] All 92 smoke tests pass (46 exercises × 2 checks each)
+- [x] Smoke test UI streams results in real-time via SSE (no more "flash")
+- [x] Live progress bar and per-exercise rows stream in as tests complete
+- [x] Express Ch8 added: ex-8-1 (asyncHandler), ex-8-2 (Promise Chaining), ex-8-3 (Module Singleton), ex-8-4 (asyncHandler Real Route)
+- [x] Express Ch9 added: ex-9-1 (Service Layer), ex-9-2 (Repository Pattern), ex-9-3 (Dependency Injection)
+- [x] Express Ch10 added: ex-10-1 (PKCE), ex-10-2 (JWT Claims Validation), ex-10-3 (OIDC Discovery)
+- [x] Ch1-Ch4 exercise descriptions updated to casual/motivating tone with "how to think" framing
+- [x] All 112 smoke tests pass (56 exercises × 2 checks each)
 
 ---
 
 ## Smoke Test Checklist
 
-- [x] `cd server && npm test` → **92/92 smoke tests pass**
-- [x] ACCEPT check passes for all 20 new exercises
-- [x] REJECT check passes for all 20 new exercises
-- [x] Infrastructure changes (testRunner.js, MOCK_EXPRESS_SETUP) don't regress existing exercises
+- [x] `cd server && npm test` → **112/112 smoke tests pass**
+- [x] ACCEPT check passes for all 10 new exercises
+- [x] REJECT check passes for all 10 new exercises
+- [x] Async exercises use `testMode: 'async'` with `__requestAsync` (required for asyncHandler error paths)
+- [x] Existing Ch1-Ch7 exercises unaffected by description updates
 
 ---
 
 ## Edge Cases Considered
 
-- [x] OPTIONS preflight (CORS): global middleware must run before route lookup for 204 to work
-- [x] `process.env` in VM sandbox: injected as `{ env: {}, uptime: () => 0 }` (no real Node.js process exposure)
-- [x] Response headers: `res.set(k, v)` and `res.set({...})` both captured; keys lowercased for consistent access
-- [x] bcrypt mock: deterministic hash (`$2b$<rounds>$<btoa(password)>`) for testability
-- [x] JWT mock: `TokenExpiredError` vs `JsonWebTokenError` distinguished by `exp` field
+- [x] asyncHandler error propagation: requires `testMode: 'async'` — sync __request can't catch Promise-based errors from asyncHandler
+- [x] VM sandbox setTimeout fires synchronously: ex-8-2 redesigned from "event loop order" to "Promise chaining & error recovery" to be reliably testable
+- [x] PKCE exercise: no `crypto.subtle` in sandbox — simplified base64url transform (reverse + btoa + url-safe replace) teaches structural concept
+- [x] SSE endpoint: explicit `Access-Control-Allow-Origin: *` header for cross-origin EventSource (React dev server on port 3000)
+- [x] EventSource cleanup: `useRef` ensures SSE connection closes on component unmount and before re-run
 
 ---
 
 ## Approach / Notes
 
-- Extended `__makeCtx` to track `_resHeaders`, updated `result()` to return `{ status, body, headers }`
-- Updated `__request` and `__requestAsync` to always run global middleware (no early 404 bail-out)
-- Added `process: { env: {}, uptime: () => 0 }` to VM sandbox in `testRunner.js`
-- Added `__jwtMock` and `__bcryptMock` to `MOCK_EXPRESS_SETUP`; `require()` extended for `'jsonwebtoken'`, `'bcryptjs'`, `'bcrypt'`
+- SSE fix: replaced bulk POST response with GET SSE stream; each exercise emits a `result` event as it completes
+- SmokeTests.jsx rewritten: EventSource + `results[]` accumulation + live progress bar + elapsed time
+- New chapters keep educational "how to think" framing inline with instructions
+- Ch9 exercises use `asyncHandler` pattern throughout for real-world consistency
+- Ch10 OIDC exercises are standalone (no Express dependency) except ex-10-3
 
 ---
 
@@ -62,9 +63,9 @@ Expand the course from 26 exercises to 46 by adding JavaScript Ch6 (Error Handli
 
 | What happened | Root cause | Fix applied |
 |---------------|-----------|-------------|
-| ex-7-1/7-2: `headers: undefined` in tests | `res.set()` was a no-op; `result()` didn't return headers | Updated `__makeCtx` to track `_resHeaders` |
-| ex-7-2: OPTIONS preflight returned 404 | `__request` bailed on `if (!route)` before running middleware | Removed early bail; fallback 404 is now a route handler appended after middleware |
-| ex-7-3/7-4: `process is not defined` | `process` not in VM sandbox | Added safe `process` mock to testRunner.js sandbox |
+| ex-8-1/8-4/9-1-9-3 ACCEPT failing | asyncHandler errors are async — sync __request returns before Promise catches | Changed to testMode: 'async' + __requestAsync |
+| ex-8-2 microtask order wrong | VM sandbox setTimeout fires synchronously (before microtasks) | Redesigned as Promise Chaining & Error Recovery exercise |
+| SmokeTests flash | React batches setLoading state change + 80ms tests = no visible loading | Replaced with SSE streaming; results populate one-by-one |
 
 ---
 

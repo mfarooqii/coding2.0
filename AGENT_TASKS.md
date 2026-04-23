@@ -87,6 +87,43 @@
 
 ---
 
+## ✅ Session 4 — SSE Smoke Tests + Ch8/9/10 (COMPLETE)
+
+### Completed this session:
+- [x] Fixed smoke test UI "flash" — replaced bulk POST with SSE streaming
+  - Server: Added `GET /api/admin/smoke-tests/stream` (text/event-stream) to `adminRoutes.js`
+  - Client: Rewrote `SmokeTests.jsx` to use `EventSource` with live progress bar + per-exercise streaming rows
+- [x] Updated existing Ch1-Ch4 exercise descriptions to casual, motivating tone with "how to think" framing
+- [x] Add Express Ch8: Node.js Internals (4 exercises: ex-8-1..ex-8-4)
+- [x] Add Express Ch9: Architecture Patterns (3 exercises: ex-9-1..ex-9-3)
+- [x] Add Express Ch10: OIDC Fundamentals (3 exercises: ex-10-1..ex-10-3)
+- [x] **All 112/112 smoke tests green** ✅
+- [x] Updated ticket.md + EXERCISE_CHECKLIST.md + AGENT_TASKS.md
+
+### Bugs fixed during this session:
+| Bug | Root cause | Fix |
+|-----|-----------|-----|
+| ex-8-1/8-4/9-x ACCEPT failing | asyncHandler errors are async — sync `__request` returns before Promise chain catches | Changed to `testMode: 'async'` + `__requestAsync` |
+| ex-8-2 microtask order wrong | VM sandbox `setTimeout` fires synchronously (before microtask queue) | Redesigned as "Promise Chaining & Error Recovery" (tests Promise chains, not timer order) |
+| Smoke test UI flash | React batches setState; 80ms tests complete before repaint | Replaced with SSE streaming — results appear one-by-one in real time |
+
+### Technical notes:
+- SSE endpoint: `GET /api/admin/smoke-tests/stream` with `Content-Type: text/event-stream`, keeps POST for CI
+- EventSource cleanup: `useRef(esRef)` in SmokeTests.jsx — closed on unmount and before re-run
+- PKCE exercise (ex-10-1): uses `btoa(reversed)` + url-safe replace instead of real SHA-256 (no crypto.subtle in sandbox)
+- Architecture exercises (Ch9) all use `asyncHandler` pattern — tests use async mode
+- Ch10 OIDC exercises are mostly standalone (pure JS) except ex-10-3 which uses Express sandbox
+
+---
+
+## 🔜 Next Session — Session 5 (planned)
+- Add SAML exercises (SAML SP integration, assertions, signing concepts)
+- Start Project 1: DevBlog API (full CRUD + JWT auth, realistic codebase)
+- Consider adding Ch11: Testing & Debugging (unit tests, integration tests, debug tooling)
+- Consider adding Ch12: SQL/Postgres patterns (in-memory ORM simulation)
+
+---
+
 ## Architecture Quick Reference
 
 ```
@@ -103,6 +140,7 @@ EXPRESS_COURSE_PLAN.md   — 10-part course design doc
 **Smoke test command:**
 ```bash
 cd server && npm test
+# Expected: ✅ All 112 smoke tests passed (56 exercises × 2 checks)
 ```
 
 **Start dev server:**

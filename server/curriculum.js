@@ -1492,13 +1492,15 @@ const expressCourse = {
         {
           id: 'ex-1-1', order: 1,
           title: 'Your First Express Server',
-          description: 'Create and configure a basic Express application with multiple routes.',
+          description: 'You\'ve heard "Express is just a Node.js framework" — but what does that actually mean? In this exercise you\'ll build your first server from scratch. Three routes, clean responses, and you\'ll immediately see the pattern that every Express app uses forever.',
           instructions: `Create an Express app with these routes:
 1. \`GET /\` → responds with \`"Hello, Express!"\`
 2. \`GET /health\` → responds with JSON \`{ status: 'ok', version: '1.0.0' }\`
 3. \`GET /about\` → responds with JSON \`{ app: 'My API', author: 'Your Name' }\`
 
-The app should listen on port 3000 (in our sandbox, app.listen() is a no-op).`,
+The app should listen on port 3000 (in our sandbox, app.listen() is a no-op — focus on the routes).
+
+**How to think about it:** Every Express route is just a URL pattern + a function. \`app.get('/path', (req, res) => { ... })\`. That function gets called on every matching request. The \`res\` object is how you talk back.`,
           initialCode: `const express = require('express');
 const app = express();
 
@@ -1747,14 +1749,16 @@ app.listen(3000);`,
         {
           id: 'ex-2-1', order: 1,
           title: 'Writing Custom Middleware',
-          description: 'Middleware functions run between request and response, allowing you to transform, validate, or reject requests.',
+          description: 'Middleware is the secret sauce of Express. Every request flows through a pipeline of functions before hitting your route. Once you get this, you\'ll understand how logging, auth, validation, and dozens of other real-world patterns actually work.',
           instructions: `Write these middleware functions and apply them:
 
 1. \`requestLogger\` – logs \`"[METHOD] /path"\` using console.log, then calls next()
 2. \`addTimestamp\` – adds \`req.timestamp = new Date().toISOString()\`, then next()
 3. \`addRequestId\` – adds \`req.id = Math.random().toString(36).slice(2)\`, then next()
 
-Then create a \`GET /info\` route that uses all three and returns \`{ method, path, timestamp, requestId }\`.`,
+Then create a \`GET /info\` route that uses all three and returns \`{ method, path, timestamp, requestId }\`.
+
+**How to think about it:** Middleware is just a function with three params: \`(req, res, next)\`. It runs, does stuff, then MUST call \`next()\` to pass control to the next function in line. Forget \`next()\`? Request hangs forever. Classic bug.`,
           initialCode: `const express = require('express');
 const app = express();
 
@@ -1986,7 +1990,7 @@ app.listen(3000);`,
         {
           id: 'ex-3-1', order: 1,
           title: 'Full CRUD API',
-          description: 'A complete Create, Read, Update, Delete API is the backbone of every web application.',
+          description: 'This is the exercise you\'ll build muscle memory on. CRUD — Create, Read, Update, Delete — is the backbone of 90% of backend work. Nail this pattern, and you can build almost anything. We\'re doing a TODO API because it\'s dead simple to understand, so you can focus on the HTTP patterns.',
           instructions: `Build a complete in-memory TODO list API:
 
 - \`GET /todos\` → returns all todos (array)
@@ -2187,7 +2191,7 @@ app.listen(3000);`,
         {
           id: 'ex-4-1', order: 1,
           title: 'Router Organization & Versioning',
-          description: 'Production APIs use Express Router to organize routes and support versioning.',
+          description: 'The moment your app has more than ~10 routes, one giant file becomes a nightmare to navigate. Express Router lets you split routes into logical modules. And API versioning (\`/api/v1/...\`) is how you ship breaking changes without breaking existing clients. Both habits are expected at every real job.',
           instructions: `Organize routes using Express Router with API versioning:
 
 1. Create a \`usersRouter\` with:
@@ -3671,6 +3675,921 @@ app.listen(3000);`,
             { description: 'POST /items creates item when name provided', code: `const r=await __requestAsync('POST','/items',{body:{name:'Gadget'}}); if(r.status!==201) throw new Error('status: '+r.status); if(r.body.name!=='Gadget') throw new Error('name: '+r.body.name);` },
             { description: 'POST /items returns 400 when name missing', code: `const r=await __requestAsync('POST','/items',{body:{}}); if(r.status!==400) throw new Error('status: '+r.status); if(r.body.details&&r.body.details.field!=='name') throw new Error('details: '+JSON.stringify(r.body.details));` },
             { description: 'GET /boom returns 500 with error shape', code: `const r=await __requestAsync('GET','/boom'); if(r.status!==500) throw new Error('status: '+r.status); if(r.body.code!==500) throw new Error('code: '+r.body.code); if(!r.body.error) throw new Error('no error message');` }
+          ]
+        }
+      ]
+    },
+
+    // ─── Chapter 8: Node.js Internals ────────────────────────────────────────
+    {
+      id: 'express-ch8',
+      title: 'Node.js Internals',
+      description: 'Stop treating Node.js as a black box. This chapter cracks it open — async error handling, the event loop, streams, and module caching. These are the patterns that separate juniors who copy-paste from seniors who actually understand what\'s happening.',
+      order: 8,
+      exercises: [
+        {
+          id: 'ex-8-1', order: 1,
+          title: 'asyncHandler Pattern',
+          description: 'Async functions in Express routes are a silent killer. If an \`async\` handler throws, Express never catches it by default — your server just hangs on that request forever. The \`asyncHandler\` wrapper is a one-liner that fixes this for every async route you write.',
+          instructions: `Write an \`asyncHandler\` wrapper function that:
+1. Accepts a function \`fn\` (an async route handler)
+2. Returns a new function \`(req, res, next)\`
+3. Calls \`fn(req, res, next)\` wrapped in \`Promise.resolve()\` with \`.catch(next)\`
+
+Then use it to create:
+- \`GET /safe\` — an async handler that resolves to \`{ ok: true }\`
+- \`GET /boom\` — an async handler that throws \`new Error('async boom')\`
+- A standard Express error handler \`(err, req, res, next)\` that returns \`{ error: err.message }\` with status 500
+
+**Why it matters:** Every real Express codebase has this or uses a library that does the same thing. Now you'll understand exactly how it works.`,
+          initialCode: `const express = require('express');
+const app = express();
+
+// Write asyncHandler here
+function asyncHandler(fn) {
+  // return a middleware function that calls fn and catches errors
+}
+
+app.get('/safe', asyncHandler(async (req, res) => {
+  // resolve with { ok: true }
+}));
+
+app.get('/boom', asyncHandler(async (req, res) => {
+  // throw an error: 'async boom'
+}));
+
+// Error handler (4 params = error handler in Express)
+app.use((err, req, res, next) => {
+  // return { error: err.message } with status 500
+});
+
+app.listen(3000);`,
+          hints: [
+            'asyncHandler should return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next)',
+            'Promise.resolve() wraps both sync throws and async rejections',
+            '.catch(next) forwards any error to Express\'s error handler pipeline',
+            'The error handler has the signature (err, req, res, next) — 4 args is what tells Express it\'s an error handler'
+          ],
+          solution: `const express = require('express');
+const app = express();
+
+function asyncHandler(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+
+app.get('/safe', asyncHandler(async (req, res) => {
+  res.json({ ok: true });
+}));
+
+app.get('/boom', asyncHandler(async (req, res) => {
+  throw new Error('async boom');
+}));
+
+app.use((err, req, res, next) => {
+  res.status(500).json({ error: err.message });
+});
+
+app.listen(3000);`,
+          testMode: 'async',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'GET /safe returns { ok: true }', code: `const r=await __requestAsync('GET','/safe'); if(!r.body||r.body.ok!==true) throw new Error('expected {ok:true}, got: '+JSON.stringify(r.body));` },
+            { description: 'GET /boom returns 500 with error message', code: `const r=await __requestAsync('GET','/boom'); if(r.status!==500) throw new Error('status: '+r.status); if(!r.body||r.body.error!=='async boom') throw new Error('expected {error:"async boom"}, got: '+JSON.stringify(r.body));` },
+            { description: 'asyncHandler is a function', code: `if(typeof asyncHandler!=='function') throw new Error('asyncHandler must be a function');` },
+            { description: 'asyncHandler returns a function', code: `if(typeof asyncHandler(async()=>{})!=='function') throw new Error('asyncHandler must return a function');` }
+          ]
+        },
+        {
+          id: 'ex-8-2', order: 2,
+          title: 'Promise Chaining & Error Recovery',
+          description: 'You\'ll write async code every day. The difference between a junior who writes spaghetti callbacks and a senior who writes clean async pipelines is understanding how `.then()`, `.catch()`, and `.finally()` chain together. This is one of those patterns that once it clicks, you can\'t unsee it.',
+          instructions: `Build an async data processing pipeline:
+
+**\`processOrder(orderId)\`** — returns a Promise that:
+1. If \`orderId\` is falsy, rejects with \`Error('orderId is required')\`
+2. Resolves with \`{ orderId, status: 'fetched' }\`
+3. Then chains: \`{ ...order, status: 'validated', amount: orderId * 10 }\`
+4. Then chains: \`{ ...order, status: 'processed', tax: order.amount * 0.1 }\`
+
+**\`safeProcessOrder(orderId)\`** — wraps \`processOrder\`, catches errors, returns:
+- On success: \`{ ok: true, data: result }\`
+- On error: \`{ ok: false, error: err.message }\`
+
+**\`withCleanup(orderId, onDone)\`** — calls \`processOrder(orderId)\`, calls \`onDone()\` in a \`.finally()\` block regardless of success or failure, resolves/rejects normally.`,
+          initialCode: `function processOrder(orderId) {
+  // 1. reject if orderId is falsy
+  // 2. resolve with { orderId, status: 'fetched' }
+  // 3. .then: add status: 'validated', amount: orderId * 10
+  // 4. .then: add status: 'processed', tax: amount * 0.1
+}
+
+function safeProcessOrder(orderId) {
+  return processOrder(orderId)
+    // .then success wrapper
+    // .catch error wrapper
+}
+
+function withCleanup(orderId, onDone) {
+  return processOrder(orderId)
+    // .finally: call onDone()
+}`,
+          hints: [
+            'Start with Promise.reject or Promise.resolve based on orderId',
+            'Each .then returns a new object: .then(order => ({ ...order, status: \'validated\', amount: orderId * 10 }))',
+            'safeProcessOrder: .then(data => ({ ok: true, data })).catch(err => ({ ok: false, error: err.message }))',
+            'withCleanup: .finally(() => onDone()) — finally passes through the resolved/rejected value'
+          ],
+          solution: `function processOrder(orderId) {
+  if (!orderId) return Promise.reject(new Error('orderId is required'));
+  return Promise.resolve({ orderId, status: 'fetched' })
+    .then(order => ({ ...order, status: 'validated', amount: orderId * 10 }))
+    .then(order => ({ ...order, status: 'processed', tax: order.amount * 0.1 }));
+}
+
+function safeProcessOrder(orderId) {
+  return processOrder(orderId)
+    .then(data => ({ ok: true, data }))
+    .catch(err => ({ ok: false, error: err.message }));
+}
+
+function withCleanup(orderId, onDone) {
+  return processOrder(orderId).finally(() => onDone());
+}`,
+          testMode: 'async',
+          tests: [
+            { description: 'processOrder resolves with correct shape', code: `const r=await processOrder(5); if(r.orderId!==5||r.status!=='processed') throw new Error('got: '+JSON.stringify(r));` },
+            { description: 'processOrder sets amount to orderId * 10', code: `const r=await processOrder(3); if(r.amount!==30) throw new Error('amount: '+r.amount);` },
+            { description: 'processOrder sets tax to 10% of amount', code: `const r=await processOrder(4); if(r.tax!==4) throw new Error('tax: '+r.tax+' (expected 4)');` },
+            { description: 'processOrder rejects when orderId is falsy', code: `try{await processOrder(0);}catch(e){if(e.message!=='orderId is required') throw new Error('msg: '+e.message); return;} throw new Error('should have rejected');` },
+            { description: 'safeProcessOrder returns {ok:true} on success', code: `const r=await safeProcessOrder(2); if(!r.ok||!r.data) throw new Error('got: '+JSON.stringify(r));` },
+            { description: 'safeProcessOrder returns {ok:false} on error', code: `const r=await safeProcessOrder(0); if(r.ok!==false||!r.error) throw new Error('got: '+JSON.stringify(r));` },
+            { description: 'withCleanup calls onDone after resolution', code: `let called=false; await withCleanup(1, ()=>{ called=true; }); if(!called) throw new Error('onDone was not called');` },
+            { description: 'withCleanup calls onDone even on rejection', code: `let called=false; try{await withCleanup(0, ()=>{ called=true; });}catch(e){} if(!called) throw new Error('onDone should be called on rejection too');` }
+          ]
+        },
+        {
+          id: 'ex-8-3', order: 3,
+          title: 'Module Singleton Pattern',
+          description: 'Node.js caches modules the first time they\'re required. That means if two files both \`require(\'./config\')\`, they get the exact same object. This is actually super useful — it\'s how you build shared state like database connections, config, or counters without passing them everywhere.',
+          instructions: `Write a \`createCounter()\` factory function that demonstrates the singleton-by-module pattern:
+
+1. \`createCounter(initialValue = 0)\` — returns an object with:
+   - \`increment()\` — increments internal count by 1
+   - \`decrement()\` — decrements internal count by 1
+   - \`value()\` — returns current count
+   - \`reset()\` — resets to the initial value
+
+2. Write a \`createSharedRegistry()\` factory that returns an object with:
+   - \`register(name, instance)\` — stores instance by name
+   - \`get(name)\` — retrieves instance by name
+   - \`list()\` — returns array of registered names
+
+**Why it matters:** You'll use this pattern constantly for database pools, loggers, and config objects.`,
+          initialCode: `// Create a counter with encapsulated state
+function createCounter(initialValue = 0) {
+  // use closure to hold state
+  // return { increment, decrement, value, reset }
+}
+
+// Create a shared registry (like a mini service container)
+function createSharedRegistry() {
+  // return { register, get, list }
+}`,
+          hints: [
+            'Use a closure variable (let count = initialValue) inside createCounter',
+            'Each method closes over the same count variable — that\'s the encapsulation',
+            'createSharedRegistry uses a Map or plain object to store instances',
+            'list() should return Object.keys(store) or [...map.keys()]'
+          ],
+          solution: `function createCounter(initialValue = 0) {
+  let count = initialValue;
+  return {
+    increment() { count++; },
+    decrement() { count--; },
+    value() { return count; },
+    reset() { count = initialValue; }
+  };
+}
+
+function createSharedRegistry() {
+  const store = {};
+  return {
+    register(name, instance) { store[name] = instance; },
+    get(name) { return store[name]; },
+    list() { return Object.keys(store); }
+  };
+}`,
+          testMode: 'sync',
+          tests: [
+            { description: 'Counter starts at 0', code: `const c = createCounter(); if(c.value()!==0) throw new Error('initial value should be 0, got: '+c.value());` },
+            { description: 'increment() increases count', code: `const c = createCounter(10); c.increment(); c.increment(); if(c.value()!==12) throw new Error('expected 12, got: '+c.value());` },
+            { description: 'decrement() decreases count', code: `const c = createCounter(5); c.decrement(); if(c.value()!==4) throw new Error('expected 4, got: '+c.value());` },
+            { description: 'reset() restores initial value', code: `const c = createCounter(7); c.increment(); c.increment(); c.reset(); if(c.value()!==7) throw new Error('expected 7 after reset, got: '+c.value());` },
+            { description: 'Registry register and get work', code: `const r = createSharedRegistry(); r.register('db', {connected:true}); const db = r.get('db'); if(!db||!db.connected) throw new Error('expected registered db');` },
+            { description: 'Registry list() returns registered names', code: `const r = createSharedRegistry(); r.register('logger',{}); r.register('config',{}); const names = r.list(); if(!names.includes('logger')||!names.includes('config')) throw new Error('list: '+JSON.stringify(names));` }
+          ]
+        },
+        {
+          id: 'ex-8-4', order: 4,
+          title: 'Express asyncHandler in a Real Route',
+          description: 'Time to put it all together. Real APIs hit databases, call external APIs, parse files — all async operations that can throw. In this exercise you\'ll wire up asyncHandler across a mini API with three routes, including proper error forwarding to the error handler.',
+          instructions: `Build a mini user lookup API:
+
+1. Define \`asyncHandler\` as before: \`fn => (req, res, next) => Promise.resolve(fn(req,res,next)).catch(next)\`
+
+2. Define an async \`findUser(id)\` function that:
+   - Returns \`{ id, name: 'User ' + id }\` if id is 1–3
+   - Throws an Error with message \`'User not found'\` otherwise
+
+3. Routes (all wrapped in asyncHandler):
+   - \`GET /users\` → returns \`[{id:1},{id:2},{id:3}]\`
+   - \`GET /users/:id\` → calls findUser(parseInt(id)), returns the user
+   - \`GET /users/:id/profile\` → resolves user, returns \`{ ...user, role: 'member' }\`
+
+4. Error handler: returns \`{ error: err.message }\` with status 404 if message is 'User not found', otherwise 500`,
+          initialCode: `const express = require('express');
+const app = express();
+
+function asyncHandler(fn) {
+  // return (req, res, next) => ...
+}
+
+async function findUser(id) {
+  // return { id, name: 'User ' + id } for ids 1-3
+  // throw Error('User not found') otherwise
+}
+
+app.get('/users', asyncHandler(async (req, res) => {
+  // return array of 3 user stubs
+}));
+
+app.get('/users/:id', asyncHandler(async (req, res) => {
+  // call findUser with parsed id
+}));
+
+app.get('/users/:id/profile', asyncHandler(async (req, res) => {
+  // return user + role: 'member'
+}));
+
+app.use((err, req, res, next) => {
+  // 404 for 'User not found', 500 otherwise
+});
+
+app.listen(3000);`,
+          hints: [
+            'asyncHandler: (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next)',
+            'parseInt(req.params.id) to convert the string param to a number',
+            'findUser can use if(id < 1 || id > 3) throw new Error(\'User not found\')',
+            'In error handler: err.message === \'User not found\' ? 404 : 500'
+          ],
+          solution: `const express = require('express');
+const app = express();
+
+function asyncHandler(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+
+async function findUser(id) {
+  if (id < 1 || id > 3) throw new Error('User not found');
+  return { id, name: 'User ' + id };
+}
+
+app.get('/users', asyncHandler(async (req, res) => {
+  res.json([{ id: 1 }, { id: 2 }, { id: 3 }]);
+}));
+
+app.get('/users/:id', asyncHandler(async (req, res) => {
+  const user = await findUser(parseInt(req.params.id));
+  res.json(user);
+}));
+
+app.get('/users/:id/profile', asyncHandler(async (req, res) => {
+  const user = await findUser(parseInt(req.params.id));
+  res.json({ ...user, role: 'member' });
+}));
+
+app.use((err, req, res, next) => {
+  const status = err.message === 'User not found' ? 404 : 500;
+  res.status(status).json({ error: err.message });
+});
+
+app.listen(3000);`,
+          testMode: 'async',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'GET /users returns array of 3 items', code: `const r=await __requestAsync('GET','/users'); if(!Array.isArray(r.body)||r.body.length!==3) throw new Error('expected 3 users, got: '+JSON.stringify(r.body));` },
+            { description: 'GET /users/1 returns user with name', code: `const r=await __requestAsync('GET','/users/1'); if(!r.body||r.body.id!==1||!r.body.name) throw new Error('expected user 1, got: '+JSON.stringify(r.body));` },
+            { description: 'GET /users/99 returns 404', code: `const r=await __requestAsync('GET','/users/99'); if(r.status!==404) throw new Error('status: '+r.status); if(!r.body.error) throw new Error('no error field: '+JSON.stringify(r.body));` },
+            { description: 'GET /users/2/profile returns role member', code: `const r=await __requestAsync('GET','/users/2/profile'); if(!r.body||r.body.role!=='member') throw new Error('expected role:member, got: '+JSON.stringify(r.body));` },
+            { description: 'GET /users/99/profile returns 404', code: `const r=await __requestAsync('GET','/users/99/profile'); if(r.status!==404) throw new Error('status: '+r.status);` }
+          ]
+        }
+      ]
+    },
+
+    // ─── Chapter 9: Architecture Patterns ───────────────────────────────────
+    {
+      id: 'express-ch9',
+      title: 'Architecture Patterns',
+      description: 'This is where good developers become great ones. How you organize your code matters as much as whether it works. Service layers, repositories, dependency injection — these aren\'t buzzwords, they\'re the difference between a codebase that\'s easy to change vs one that\'s a tangled mess you\'re afraid to touch.',
+      order: 9,
+      exercises: [
+        {
+          id: 'ex-9-1', order: 1,
+          title: 'Service Layer Pattern',
+          description: 'Route handlers should be thin. Business logic doesn\'t belong in routes — it belongs in services. A service is just a regular JS class or object that handles business rules. Routes just call services and return what they say. This makes your code testable, reusable, and readable at a glance.',
+          instructions: `Build a \`UserService\` class with business logic separated from routes:
+
+**UserService class:**
+- Constructor takes \`(userStore = [])\` — an in-memory array
+- \`getAllUsers()\` — returns all users
+- \`getUserById(id)\` — returns user or throws \`Error('User not found')\`
+- \`createUser({ name, email })\` — validates that name and email are provided (throw \`Error('name and email are required')\`), creates user with id, returns it
+- \`deleteUser(id)\` — removes user, throws \`Error('User not found')\` if not found
+
+**Routes (thin — just call service):**
+- \`GET /users\` → service.getAllUsers()
+- \`GET /users/:id\` → service.getUserById(id)
+- \`POST /users\` → service.createUser(req.body)
+- \`DELETE /users/:id\` → service.deleteUser(id), respond 204
+
+Use asyncHandler and an error handler that returns 404 for 'User not found', 400 for validation errors, 500 otherwise.`,
+          initialCode: `const express = require('express');
+const app = express();
+
+function asyncHandler(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+
+class UserService {
+  constructor(userStore = []) {
+    this.store = userStore;
+    this._nextId = 1;
+  }
+
+  getAllUsers() { }
+  getUserById(id) { }
+  createUser({ name, email }) { }
+  deleteUser(id) { }
+}
+
+const userService = new UserService();
+
+app.get('/users', asyncHandler(async (req, res) => { }));
+app.get('/users/:id', asyncHandler(async (req, res) => { }));
+app.post('/users', asyncHandler(async (req, res) => { }));
+app.delete('/users/:id', asyncHandler(async (req, res) => { }));
+
+app.use((err, req, res, next) => {
+  // 404, 400, or 500 based on error message
+});
+
+app.listen(3000);`,
+          hints: [
+            'Store users as objects: { id: this._nextId++, name, email }',
+            'getUserById: use this.store.find(u => u.id === id) — note id might need parseInt',
+            'deleteUser: use this.store.findIndex then splice',
+            'In error handler: check err.message for "not found" → 404, "required" → 400'
+          ],
+          solution: `const express = require('express');
+const app = express();
+
+function asyncHandler(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+
+class UserService {
+  constructor(userStore = []) {
+    this.store = userStore;
+    this._nextId = 1;
+  }
+  getAllUsers() { return this.store; }
+  getUserById(id) {
+    const user = this.store.find(u => u.id === id);
+    if (!user) throw new Error('User not found');
+    return user;
+  }
+  createUser({ name, email }) {
+    if (!name || !email) throw new Error('name and email are required');
+    const user = { id: this._nextId++, name, email };
+    this.store.push(user);
+    return user;
+  }
+  deleteUser(id) {
+    const idx = this.store.findIndex(u => u.id === id);
+    if (idx === -1) throw new Error('User not found');
+    this.store.splice(idx, 1);
+  }
+}
+
+const userService = new UserService();
+
+app.get('/users', asyncHandler(async (req, res) => {
+  res.json(userService.getAllUsers());
+}));
+app.get('/users/:id', asyncHandler(async (req, res) => {
+  res.json(userService.getUserById(parseInt(req.params.id)));
+}));
+app.post('/users', asyncHandler(async (req, res) => {
+  const user = userService.createUser(req.body);
+  res.status(201).json(user);
+}));
+app.delete('/users/:id', asyncHandler(async (req, res) => {
+  userService.deleteUser(parseInt(req.params.id));
+  res.status(204).send();
+}));
+
+app.use((err, req, res, next) => {
+  if (err.message === 'User not found') return res.status(404).json({ error: err.message });
+  if (err.message.includes('required')) return res.status(400).json({ error: err.message });
+  res.status(500).json({ error: err.message });
+});
+
+app.listen(3000);`,
+          testMode: 'async',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'GET /users returns empty array initially', code: `const r=await __requestAsync('GET','/users'); if(!Array.isArray(r.body)) throw new Error('expected array, got: '+JSON.stringify(r.body));` },
+            { description: 'POST /users creates a user (201)', code: `const r=await __requestAsync('POST','/users',{body:{name:'Alice',email:'alice@test.com'}}); if(r.status!==201) throw new Error('status: '+r.status); if(!r.body.id||r.body.name!=='Alice') throw new Error(JSON.stringify(r.body));` },
+            { description: 'POST /users returns 400 when fields missing', code: `const r=await __requestAsync('POST','/users',{body:{name:'Bob'}}); if(r.status!==400) throw new Error('status: '+r.status); if(!r.body.error) throw new Error('no error field');` },
+            { description: 'GET /users/:id returns 404 for missing user', code: `const r=await __requestAsync('GET','/users/999'); if(r.status!==404) throw new Error('status: '+r.status);` },
+            { description: 'DELETE /users/:id returns 204', code: `await __requestAsync('POST','/users',{body:{name:'C',email:'c@c.com'}}); const r=await __requestAsync('DELETE','/users/1'); if(r.status!==204) throw new Error('status: '+r.status);` }
+          ]
+        },
+        {
+          id: 'ex-9-2', order: 2,
+          title: 'Repository Pattern',
+          description: 'What if you want to swap your in-memory store for a real database later — without rewriting your business logic? That\'s what the Repository pattern is for. It abstracts data access behind a consistent interface. Your service doesn\'t care if data lives in memory, SQLite, or Postgres. It just calls repo methods.',
+          instructions: `Build a \`UserRepository\` and a \`UserService\` that uses it:
+
+**UserRepository class:**
+- \`findAll()\` — returns all users
+- \`findById(id)\` — returns user or null
+- \`save(userData)\` — saves and returns user with auto-generated id
+- \`remove(id)\` — removes user, returns true if found, false if not
+
+**UserService class (uses repo, not raw data):**
+- \`constructor(userRepo)\` — takes repo as dependency
+- \`listUsers()\` — returns repo.findAll()
+- \`getUser(id)\` — calls repo.findById, throws 'Not found' if null
+- \`addUser(data)\` — validates name required, calls repo.save
+- \`removeUser(id)\` — calls repo.remove, throws 'Not found' if false
+
+**Routes:**
+- \`GET /users\` → service.listUsers()
+- \`POST /users\` → service.addUser(req.body), 201
+- \`DELETE /users/:id\` → service.removeUser(id), 204`,
+          initialCode: `const express = require('express');
+const app = express();
+
+function asyncHandler(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+
+class UserRepository {
+  constructor() {
+    this._store = [];
+    this._seq = 1;
+  }
+  findAll() { }
+  findById(id) { }
+  save(userData) { }
+  remove(id) { }
+}
+
+class UserService {
+  constructor(userRepo) {
+    this.repo = userRepo;
+  }
+  listUsers() { }
+  getUser(id) { }
+  addUser(data) { }
+  removeUser(id) { }
+}
+
+const service = new UserService(new UserRepository());
+
+app.get('/users', asyncHandler(async (req, res) => { }));
+app.post('/users', asyncHandler(async (req, res) => { }));
+app.delete('/users/:id', asyncHandler(async (req, res) => { }));
+
+app.use((err, req, res, next) => {
+  const status = err.message.includes('Not found') ? 404 : err.message.includes('required') ? 400 : 500;
+  res.status(status).json({ error: err.message });
+});
+
+app.listen(3000);`,
+          hints: [
+            'repo.findById: this._store.find(u => u.id === id) ?? null',
+            'repo.save: const user = { id: this._seq++, ...userData }; this._store.push(user); return user;',
+            'repo.remove: use findIndex and splice, return true/false',
+            'service.getUser: const u = await this.repo.findById(id); if(!u) throw new Error(\'Not found\')'
+          ],
+          solution: `const express = require('express');
+const app = express();
+
+function asyncHandler(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+
+class UserRepository {
+  constructor() { this._store = []; this._seq = 1; }
+  findAll() { return this._store; }
+  findById(id) { return this._store.find(u => u.id === id) ?? null; }
+  save(userData) {
+    const user = { id: this._seq++, ...userData };
+    this._store.push(user);
+    return user;
+  }
+  remove(id) {
+    const idx = this._store.findIndex(u => u.id === id);
+    if (idx === -1) return false;
+    this._store.splice(idx, 1);
+    return true;
+  }
+}
+
+class UserService {
+  constructor(userRepo) { this.repo = userRepo; }
+  listUsers() { return this.repo.findAll(); }
+  getUser(id) {
+    const u = this.repo.findById(id);
+    if (!u) throw new Error('Not found');
+    return u;
+  }
+  addUser(data) {
+    if (!data.name) throw new Error('name is required');
+    return this.repo.save(data);
+  }
+  removeUser(id) {
+    const removed = this.repo.remove(id);
+    if (!removed) throw new Error('Not found');
+  }
+}
+
+const service = new UserService(new UserRepository());
+
+app.get('/users', asyncHandler(async (req, res) => {
+  res.json(service.listUsers());
+}));
+app.post('/users', asyncHandler(async (req, res) => {
+  res.status(201).json(service.addUser(req.body));
+}));
+app.delete('/users/:id', asyncHandler(async (req, res) => {
+  service.removeUser(parseInt(req.params.id));
+  res.status(204).send();
+}));
+
+app.use((err, req, res, next) => {
+  const status = err.message.includes('Not found') ? 404 : err.message.includes('required') ? 400 : 500;
+  res.status(status).json({ error: err.message });
+});
+
+app.listen(3000);`,
+          testMode: 'async',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'GET /users returns array', code: `const r=await __requestAsync('GET','/users'); if(!Array.isArray(r.body)) throw new Error('expected array');` },
+            { description: 'POST /users creates user', code: `const r=await __requestAsync('POST','/users',{body:{name:'Alice'}}); if(r.status!==201||!r.body.id) throw new Error('status:'+r.status+' body:'+JSON.stringify(r.body));` },
+            { description: 'POST /users validates name required', code: `const r=await __requestAsync('POST','/users',{body:{}}); if(r.status!==400) throw new Error('status: '+r.status);` },
+            { description: 'DELETE /users/:id returns 204', code: `await __requestAsync('POST','/users',{body:{name:'B'}}); const r=await __requestAsync('DELETE','/users/1'); if(r.status!==204) throw new Error('status: '+r.status);` },
+            { description: 'DELETE /users/:id returns 404 for unknown', code: `const r=await __requestAsync('DELETE','/users/9999'); if(r.status!==404) throw new Error('status: '+r.status);` }
+          ]
+        },
+        {
+          id: 'ex-9-3', order: 3,
+          title: 'Dependency Injection via Factories',
+          description: 'Hard-coded dependencies are the enemy of testable code. Dependency Injection (DI) means passing dependencies in rather than importing/creating them inside the function. You\'ve already been doing it with constructors — now let\'s do it with factory functions, which is the most common Node.js pattern.',
+          instructions: `Build a service factory and route factory pattern:
+
+**1. \`createLogger(prefix)\`** — returns an object with:
+- \`info(msg)\` — stores \`\`[\${prefix}] INFO: \${msg}\`\` in internal array
+- \`error(msg)\` — stores \`\`[\${prefix}] ERROR: \${msg}\`\`
+- \`getLogs()\` — returns the array
+
+**2. \`createProductService(logger)\`** — returns an object with:
+- \`list()\` — logs 'Listing products', returns \`[{id:1,name:'Widget'}]\`
+- \`create(data)\` — validates name required (throw), logs 'Created: ' + name, returns \`{id:2,...data}\`
+
+**3. Wire up routes:**
+- \`GET /products\` → service.list(), return json
+- \`POST /products\` → service.create(req.body), 201
+
+The logger and service are created outside the routes — injected via closure.`,
+          initialCode: `const express = require('express');
+const app = express();
+
+function asyncHandler(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+
+function createLogger(prefix) {
+  // return { info, error, getLogs }
+}
+
+function createProductService(logger) {
+  // return { list, create }
+}
+
+// Wire up
+const logger = createLogger('products');
+const productService = createProductService(logger);
+
+app.get('/products', asyncHandler(async (req, res) => { }));
+app.post('/products', asyncHandler(async (req, res) => { }));
+
+app.use((err, req, res, next) => {
+  const status = err.message.includes('required') ? 400 : 500;
+  res.status(status).json({ error: err.message });
+});
+
+app.listen(3000);`,
+          hints: [
+            'createLogger: keep a logs array in the closure, push to it in info/error',
+            'createProductService: use the logger param — call logger.info() in list() and create()',
+            'create(): if(!data.name) throw new Error(\'name is required\')',
+            'The key insight: createProductService doesn\'t import logger — it receives it. Easy to swap for tests.'
+          ],
+          solution: `const express = require('express');
+const app = express();
+
+function asyncHandler(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+
+function createLogger(prefix) {
+  const logs = [];
+  return {
+    info(msg) { logs.push(\`[\${prefix}] INFO: \${msg}\`); },
+    error(msg) { logs.push(\`[\${prefix}] ERROR: \${msg}\`); },
+    getLogs() { return logs; }
+  };
+}
+
+function createProductService(logger) {
+  return {
+    list() {
+      logger.info('Listing products');
+      return [{ id: 1, name: 'Widget' }];
+    },
+    create(data) {
+      if (!data.name) throw new Error('name is required');
+      logger.info('Created: ' + data.name);
+      return { id: 2, ...data };
+    }
+  };
+}
+
+const logger = createLogger('products');
+const productService = createProductService(logger);
+
+app.get('/products', asyncHandler(async (req, res) => {
+  res.json(productService.list());
+}));
+app.post('/products', asyncHandler(async (req, res) => {
+  res.status(201).json(productService.create(req.body));
+}));
+
+app.use((err, req, res, next) => {
+  const status = err.message.includes('required') ? 400 : 500;
+  res.status(status).json({ error: err.message });
+});
+
+app.listen(3000);`,
+          testMode: 'async',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'GET /products returns array', code: `const r=await __requestAsync('GET','/products'); if(!Array.isArray(r.body)||r.body.length===0) throw new Error('expected non-empty array, got: '+JSON.stringify(r.body));` },
+            { description: 'GET /products item has id and name', code: `const r=await __requestAsync('GET','/products'); if(!r.body[0].id||!r.body[0].name) throw new Error('missing id or name: '+JSON.stringify(r.body[0]));` },
+            { description: 'POST /products creates product (201)', code: `const r=await __requestAsync('POST','/products',{body:{name:'Gadget'}}); if(r.status!==201||r.body.name!=='Gadget') throw new Error('status:'+r.status+' body:'+JSON.stringify(r.body));` },
+            { description: 'POST /products validates name required (400)', code: `const r=await __requestAsync('POST','/products',{body:{}}); if(r.status!==400) throw new Error('status: '+r.status);` },
+            { description: 'createLogger prefix appears in logs', code: `const log=createLogger('test'); log.info('hello'); const logs=log.getLogs(); if(!logs[0].includes('test')||!logs[0].includes('hello')) throw new Error('log: '+logs[0]);` }
+          ]
+        }
+      ]
+    },
+
+    // ─── Chapter 10: OIDC Fundamentals ──────────────────────────────────────
+    {
+      id: 'express-ch10',
+      title: 'OIDC Fundamentals',
+      description: 'OpenID Connect (OIDC) is how modern apps handle login via Google, GitHub, Okta, etc. It\'s built on OAuth 2.0 but adds identity. Understanding OIDC unlocks SSO, enterprise auth, and multi-tenant apps. This chapter demystifies the flows, tokens, and the discovery protocol that ties it all together.',
+      order: 10,
+      exercises: [
+        {
+          id: 'ex-10-1', order: 1,
+          title: 'PKCE Code Generation',
+          description: 'PKCE (Proof Key for Code Exchange, pronounced "pixy") prevents authorization code interception attacks in public clients (SPAs, mobile apps). The concept: generate a random secret (verifier), transform it (challenge), send the challenge when starting login, prove the secret when exchanging the code. This exercise builds both halves.',
+          instructions: `Implement the PKCE helpers:
+
+**\`generateVerifier()\`** — returns a 43-character random alphanumeric string (URL-safe characters: A-Z, a-z, 0-9, -, _, ~)
+
+**\`generateChallenge(verifier)\`** — for our simplified implementation without crypto.subtle, use this formula:
+- Reverse the verifier string
+- Base64-encode it using \`btoa()\`
+- Replace \`+\` with \`-\`, \`/\` with \`_\`, remove \`=\` padding
+- Return the result
+
+This is a simplified version of the real SHA-256 based PKCE — the real one uses \`crypto.subtle.digest('SHA-256', ...)\`. Our version tests the same structural concepts.
+
+**\`createPKCEPair()\`** — returns \`{ verifier, challenge }\`
+
+Verify the implementation:
+- \`verifier.length\` should be exactly 43
+- \`challenge\` should be a non-empty string with no \`+\`, \`/\`, or \`=\` characters`,
+          initialCode: `// PKCE Code Generation (simplified — uses btoa instead of SHA-256)
+// Real PKCE uses crypto.subtle.digest('SHA-256', verifier) but concepts are the same
+
+const PKCE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_~';
+
+function generateVerifier() {
+  // return a 43-char string using PKCE_CHARS
+}
+
+function generateChallenge(verifier) {
+  // simplified: reverse, btoa, make URL-safe
+}
+
+function createPKCEPair() {
+  // return { verifier, challenge }
+}`,
+          hints: [
+            'generateVerifier: Array.from({length:43}, () => PKCE_CHARS[Math.floor(Math.random()*PKCE_CHARS.length)]).join(\'\')',
+            'generateChallenge: btoa(verifier.split(\'\').reverse().join(\'\'))',
+            'Make URL-safe: .replace(/\\+/g,\'-\').replace(/\\//g,\'_\').replace(/=/g,\'\')',
+            'createPKCEPair: const verifier = generateVerifier(); return { verifier, challenge: generateChallenge(verifier) }'
+          ],
+          solution: `const PKCE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_~';
+
+function generateVerifier() {
+  return Array.from({ length: 43 }, () => PKCE_CHARS[Math.floor(Math.random() * PKCE_CHARS.length)]).join('');
+}
+
+function generateChallenge(verifier) {
+  return btoa(verifier.split('').reverse().join('')).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=/g, '');
+}
+
+function createPKCEPair() {
+  const verifier = generateVerifier();
+  return { verifier, challenge: generateChallenge(verifier) };
+}`,
+          testMode: 'sync',
+          tests: [
+            { description: 'generateVerifier returns 43-char string', code: `const v=generateVerifier(); if(v.length!==43) throw new Error('expected 43 chars, got: '+v.length);` },
+            { description: 'generateVerifier uses only valid PKCE chars', code: `const v=generateVerifier(); if(/[^A-Za-z0-9\\-_~]/.test(v)) throw new Error('invalid chars in verifier: '+v);` },
+            { description: 'generateChallenge returns non-empty string', code: `const c=generateChallenge('test-verifier-abc'); if(!c||typeof c!=='string'||c.length===0) throw new Error('empty challenge');` },
+            { description: 'generateChallenge has no +, /, or = chars', code: `const c=generateChallenge('testverifiertestverifiertestverifiertestverif'); if(/[+/=]/.test(c)) throw new Error('challenge not URL-safe: '+c);` },
+            { description: 'createPKCEPair returns verifier and challenge', code: `const {verifier,challenge}=createPKCEPair(); if(!verifier||!challenge) throw new Error('missing fields: '+JSON.stringify({verifier,challenge}));` },
+            { description: 'each createPKCEPair call produces unique verifier', code: `const a=createPKCEPair(); const b=createPKCEPair(); if(a.verifier===b.verifier) throw new Error('verifiers should be unique');` }
+          ]
+        },
+        {
+          id: 'ex-10-2', order: 2,
+          title: 'JWT Claims Validation',
+          description: 'When your app receives an OIDC ID token, you can\'t just trust the payload. You must verify the claims. Wrong issuer? Reject. Expired? Reject. Wrong audience? Reject. Nonce mismatch? Reject. This exercise builds the validation logic that\'s the heart of every OIDC client.',
+          instructions: `Write a \`validateClaims(payload, options)\` function that validates an OIDC JWT payload:
+
+**Rules to implement:**
+1. \`iss\` (issuer) — must equal \`options.issuer\`. Error: \`'invalid issuer'\`
+2. \`aud\` (audience) — payload.aud must equal or include \`options.clientId\`. Error: \`'invalid audience'\`
+3. \`exp\` (expiry) — must be a Unix timestamp > \`options.now\` (default: Date.now()/1000). Error: \`'token expired'\`
+4. \`nonce\` — if \`options.nonce\` is provided, payload.nonce must match. Error: \`'invalid nonce'\`
+
+The function should:
+- Throw an Error with the appropriate message on failure
+- Return \`true\` on success
+- Check in order: iss → aud → exp → nonce`,
+          initialCode: `function validateClaims(payload, options = {}) {
+  // Validate issuer
+  
+  // Validate audience (aud can be string or array)
+  
+  // Validate expiry (payload.exp > now)
+  
+  // Validate nonce (only if options.nonce provided)
+  
+  return true;
+}`,
+          hints: [
+            'iss check: if(payload.iss !== options.issuer) throw new Error(\'invalid issuer\')',
+            'aud check: const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud]; if(!aud.includes(options.clientId)) throw',
+            'exp check: const now = options.now ?? Date.now()/1000; if(payload.exp <= now) throw',
+            'nonce check: if(options.nonce && payload.nonce !== options.nonce) throw'
+          ],
+          solution: `function validateClaims(payload, options = {}) {
+  if (payload.iss !== options.issuer) throw new Error('invalid issuer');
+  const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+  if (!aud.includes(options.clientId)) throw new Error('invalid audience');
+  const now = options.now ?? Date.now() / 1000;
+  if (payload.exp <= now) throw new Error('token expired');
+  if (options.nonce && payload.nonce !== options.nonce) throw new Error('invalid nonce');
+  return true;
+}`,
+          testMode: 'sync',
+          tests: [
+            { description: 'valid claims return true', code: `const ok=validateClaims({iss:'https://auth.example.com',aud:'myapp',exp:9999999999,nonce:'abc'},{issuer:'https://auth.example.com',clientId:'myapp',now:1000000000,nonce:'abc'}); if(ok!==true) throw new Error('expected true');` },
+            { description: 'wrong issuer throws "invalid issuer"', code: `try{validateClaims({iss:'https://evil.com',aud:'myapp',exp:9999999999},{issuer:'https://auth.example.com',clientId:'myapp',now:1000000000});}catch(e){if(e.message!=='invalid issuer') throw new Error('wrong message: '+e.message); return;} throw new Error('should have thrown');` },
+            { description: 'wrong audience throws "invalid audience"', code: `try{validateClaims({iss:'https://auth.example.com',aud:'other',exp:9999999999},{issuer:'https://auth.example.com',clientId:'myapp',now:1000000000});}catch(e){if(e.message!=='invalid audience') throw new Error('wrong message: '+e.message); return;} throw new Error('should have thrown');` },
+            { description: 'expired token throws "token expired"', code: `try{validateClaims({iss:'https://auth.example.com',aud:'myapp',exp:1000},{issuer:'https://auth.example.com',clientId:'myapp',now:9999999999});}catch(e){if(e.message!=='token expired') throw new Error('wrong message: '+e.message); return;} throw new Error('should have thrown');` },
+            { description: 'array audience works when clientId included', code: `const ok=validateClaims({iss:'https://auth.example.com',aud:['myapp','other'],exp:9999999999},{issuer:'https://auth.example.com',clientId:'myapp',now:1000000000}); if(ok!==true) throw new Error('array aud should work');` },
+            { description: 'wrong nonce throws "invalid nonce"', code: `try{validateClaims({iss:'https://auth.example.com',aud:'myapp',exp:9999999999,nonce:'wrong'},{issuer:'https://auth.example.com',clientId:'myapp',now:1000000000,nonce:'expected'});}catch(e){if(e.message!=='invalid nonce') throw new Error('wrong message: '+e.message); return;} throw new Error('should have thrown');` }
+          ]
+        },
+        {
+          id: 'ex-10-3', order: 3,
+          title: 'OIDC Discovery Provider',
+          description: 'Every OIDC provider publishes a discovery document at \`/.well-known/openid-configuration\`. It\'s just JSON telling clients: "here\'s my authorization endpoint, here\'s my token endpoint, here\'s my public keys URL, here\'s what I support." Building one from scratch is the best way to understand what all those fields actually mean.',
+          instructions: `Build an Express app that acts as a mini OIDC discovery provider:
+
+**Config:** Define a \`ISSUER = 'https://auth.myapp.com'\`
+
+**\`GET /.well-known/openid-configuration\`** returns:
+\`\`\`json
+{
+  "issuer": "https://auth.myapp.com",
+  "authorization_endpoint": "https://auth.myapp.com/authorize",
+  "token_endpoint": "https://auth.myapp.com/token",
+  "userinfo_endpoint": "https://auth.myapp.com/userinfo",
+  "jwks_uri": "https://auth.myapp.com/.well-known/jwks.json",
+  "response_types_supported": ["code"],
+  "subject_types_supported": ["public"],
+  "id_token_signing_alg_values_supported": ["RS256"],
+  "scopes_supported": ["openid", "profile", "email"],
+  "claims_supported": ["sub", "iss", "aud", "exp", "iat", "email", "name"],
+  "code_challenge_methods_supported": ["S256"]
+}
+\`\`\`
+
+**\`GET /authorize\`** — returns \`{ message: 'Authorization endpoint', query: req.query }\`
+
+**\`GET /token\`** — returns \`{ message: 'Token endpoint' }\`
+
+The discovery document must be dynamically built from the ISSUER constant (all URLs derive from it).`,
+          initialCode: `const express = require('express');
+const app = express();
+
+const ISSUER = 'https://auth.myapp.com';
+
+app.get('/.well-known/openid-configuration', (req, res) => {
+  // return the OIDC discovery document using ISSUER
+});
+
+app.get('/authorize', (req, res) => {
+  // return { message: 'Authorization endpoint', query: req.query }
+});
+
+app.get('/token', (req, res) => {
+  // return { message: 'Token endpoint' }
+});
+
+app.listen(3000);`,
+          hints: [
+            'Build all URLs from ISSUER: authorization_endpoint: ISSUER + \'/authorize\'',
+            'response_types_supported and other array fields are static',
+            'id_token_signing_alg_values_supported: ["RS256"] — RS256 is the standard for OIDC',
+            'code_challenge_methods_supported: ["S256"] — this is what PKCE uses'
+          ],
+          solution: `const express = require('express');
+const app = express();
+
+const ISSUER = 'https://auth.myapp.com';
+
+app.get('/.well-known/openid-configuration', (req, res) => {
+  res.json({
+    issuer: ISSUER,
+    authorization_endpoint: ISSUER + '/authorize',
+    token_endpoint: ISSUER + '/token',
+    userinfo_endpoint: ISSUER + '/userinfo',
+    jwks_uri: ISSUER + '/.well-known/jwks.json',
+    response_types_supported: ['code'],
+    subject_types_supported: ['public'],
+    id_token_signing_alg_values_supported: ['RS256'],
+    scopes_supported: ['openid', 'profile', 'email'],
+    claims_supported: ['sub', 'iss', 'aud', 'exp', 'iat', 'email', 'name'],
+    code_challenge_methods_supported: ['S256']
+  });
+});
+
+app.get('/authorize', (req, res) => {
+  res.json({ message: 'Authorization endpoint', query: req.query });
+});
+
+app.get('/token', (req, res) => {
+  res.json({ message: 'Token endpoint' });
+});
+
+app.listen(3000);`,
+          testMode: 'sync',
+          sandboxSetup: MOCK_EXPRESS_SETUP,
+          tests: [
+            { description: 'GET /.well-known/openid-configuration returns 200', code: `const r=__request('GET','/.well-known/openid-configuration'); if(r.status!==200) throw new Error('status: '+r.status);` },
+            { description: 'Discovery doc has correct issuer', code: `const r=__request('GET','/.well-known/openid-configuration'); if(r.body.issuer!=='https://auth.myapp.com') throw new Error('issuer: '+r.body.issuer);` },
+            { description: 'Discovery doc has authorization_endpoint', code: `const r=__request('GET','/.well-known/openid-configuration'); if(!r.body.authorization_endpoint||!r.body.authorization_endpoint.includes('/authorize')) throw new Error('auth endpoint: '+r.body.authorization_endpoint);` },
+            { description: 'Discovery doc has token_endpoint', code: `const r=__request('GET','/.well-known/openid-configuration'); if(!r.body.token_endpoint||!r.body.token_endpoint.includes('/token')) throw new Error('token endpoint: '+r.body.token_endpoint);` },
+            { description: 'Discovery doc has jwks_uri', code: `const r=__request('GET','/.well-known/openid-configuration'); if(!r.body.jwks_uri||!r.body.jwks_uri.includes('jwks')) throw new Error('jwks_uri: '+r.body.jwks_uri);` },
+            { description: 'scopes_supported includes openid', code: `const r=__request('GET','/.well-known/openid-configuration'); if(!Array.isArray(r.body.scopes_supported)||!r.body.scopes_supported.includes('openid')) throw new Error('scopes: '+JSON.stringify(r.body.scopes_supported));` },
+            { description: 'code_challenge_methods_supported includes S256', code: `const r=__request('GET','/.well-known/openid-configuration'); if(!Array.isArray(r.body.code_challenge_methods_supported)||!r.body.code_challenge_methods_supported.includes('S256')) throw new Error('pkce methods: '+JSON.stringify(r.body.code_challenge_methods_supported));` },
+            { description: 'GET /authorize returns message', code: `const r=__request('GET','/authorize'); if(!r.body.message||!r.body.message.includes('Authorization')) throw new Error('body: '+JSON.stringify(r.body));` }
           ]
         }
       ]
