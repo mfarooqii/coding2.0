@@ -38,6 +38,22 @@ export function resetTries(exerciseId) {
   localStorage.removeItem(triesKey(exerciseId));
 }
 
+// Mark a batch of exercise IDs as completed (used by Unlock All)
+export function markAllComplete(courseId, exerciseIds) {
+  const prog = getProgress(courseId);
+  const set = new Set(prog.completed);
+  exerciseIds.forEach(id => set.add(id));
+  prog.completed = Array.from(set);
+  localStorage.setItem(key(courseId), JSON.stringify(prog));
+}
+
+// Mark all exercises BEFORE exerciseId as completed (used by Start From Here)
+export function markUpToComplete(courseId, exerciseId, allExerciseIds) {
+  const idx = allExerciseIds.indexOf(exerciseId);
+  if (idx <= 0) return; // already at first — nothing to unlock
+  markAllComplete(courseId, allExerciseIds.slice(0, idx));
+}
+
 export function clearAllProgress() {
   const keys = Object.keys(localStorage);
   keys.forEach(k => {

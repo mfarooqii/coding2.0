@@ -2,14 +2,15 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import Editor from '@monaco-editor/react';
 import {
   getProgress, markComplete, isCompleted,
-  getTries, incrementTries, resetTries
+  getTries, incrementTries, resetTries,
+  markAllComplete, markUpToComplete
 } from '../store/progressStore.jsx';
 
 const API = 'http://localhost:5000';
 const MAX_TRIES_FOR_SOLUTION = 5;
 
 // ─── Sidebar: Chapter/Exercise Tree ──────────────────────────────────────────
-function Sidebar({ chapters, currentExerciseId, courseId, onSelect }) {
+function Sidebar({ chapters, currentExerciseId, courseId, onSelect, onUnlockAll, onStartFrom }) {
   const progress = getProgress(courseId);
   const completed = progress.completed || [];
   const [openChapters, setOpenChapters] = useState({});
@@ -39,11 +40,20 @@ function Sidebar({ chapters, currentExerciseId, courseId, onSelect }) {
 
   return (
     <div className="w-56 flex-shrink-0 bg-gray-950 border-r border-gray-800 flex flex-col overflow-hidden">
-      <div className="p-3 border-b border-gray-800">
-        <div className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Exercises</div>
-        <div className="text-xs text-gray-600 mt-1">
-          {completed.length}/{allExercises.length} done
+      <div className="p-3 border-b border-gray-800 flex items-start justify-between gap-2">
+        <div>
+          <div className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Exercises</div>
+          <div className="text-xs text-gray-600 mt-1">
+            {completed.length}/{allExercises.length} done
+          </div>
         </div>
+        <button
+          onClick={onUnlockAll}
+          title="Unlock all exercises — marks everything as done so you can jump anywhere"
+          className="flex-shrink-0 text-xs px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-400 hover:text-yellow-300 transition-colors"
+        >
+          🔓
+        </button>
       </div>
       <div className="flex-1 overflow-y-auto">
         {chapters.map(ch => {
@@ -70,8 +80,8 @@ function Sidebar({ chapters, currentExerciseId, courseId, onSelect }) {
                     return (
                       <button
                         key={ex.id}
-                        onClick={() => unlocked && onSelect(ex.id)}
-                        disabled={!unlocked}
+                        onClick={() => unlocked ? onSelect(ex.id) : onStartFrom(ex.id)}
+                        title={!unlocked ? 'Click to start from here — marks all previous exercises as done' : undefined}
                         className={`w-full text-left px-3 py-2 text-xs flex items-center gap-2 transition-colors border-l-2 ${
                           active
                             ? 'border-blue-500 bg-blue-950 text-blue-300'
@@ -79,11 +89,11 @@ function Sidebar({ chapters, currentExerciseId, courseId, onSelect }) {
                             ? 'border-green-700 hover:bg-gray-800 text-gray-300'
                             : unlocked
                             ? 'border-transparent hover:bg-gray-800 text-gray-400'
-                            : 'border-transparent text-gray-700 cursor-not-allowed'
+                            : 'border-transparent hover:bg-gray-800 text-gray-600 hover:text-gray-300'
                         }`}
                       >
                         <span className="flex-shrink-0 w-4 text-center">
-                          {done ? '✅' : unlocked ? '○' : '🔒'}
+                          {done ? '✅' : unlocked ? '○' : '▶'}
                         </span>
                         <span className="truncate">{ex.title}</span>
                       </button>
@@ -322,6 +332,19 @@ export default function Workspace({ courseId, onBack }) {
     setResult(null);
   };
 
+  const handleUnlockAll = useCallback(() => {
+    const allIds = chapters.flatMap(ch => ch.exercises).map(e => e.id);
+    markAllComplete(courseId, allIds);
+    // Shallow-copy chapters array to trigger Sidebar re-render (re-reads localStorage)
+    setChapters(prev => [...prev]);
+  }, [chapters, courseId]);
+
+  const handleStartFrom = useCallback((exerciseId) => {
+    const allIds = chapters.flatMap(ch => ch.exercises).map(e => e.id);
+    markUpToComplete(courseId, exerciseId, allIds);
+    loadExercise(exerciseId);
+  }, [chapters, courseId, loadExercise]);
+
   const nextExercise = () => {
     const allExercises = chapters.flatMap(ch => ch.exercises);
     const idx = allExercises.findIndex(e => e.id === currentExerciseId);
@@ -374,6 +397,8 @@ export default function Workspace({ courseId, onBack }) {
           currentExerciseId={currentExerciseId}
           courseId={courseId}
           onSelect={loadExercise}
+          onUnlockAll={handleUnlockAll}
+          onStartFrom={handleStartFrom}
         />
 
         {/* Panel 2: Monaco Editor */}
