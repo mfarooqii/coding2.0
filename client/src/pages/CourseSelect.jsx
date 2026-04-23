@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getCourseStats } from '../store/progressStore.jsx';
 
-export default function CourseSelect({ onSelect }) {
+export default function CourseSelect({ onSelect, onOpenSmokeTests }) {
   const [courses, setCourses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -54,6 +54,15 @@ export default function CourseSelect({ onSelect }) {
           <div>
             <h1 className="text-xl font-bold text-white">Code Academy</h1>
             <p className="text-xs text-gray-400">Train to senior level, one exercise at a time</p>
+          </div>
+          <div className="ml-auto">
+            <button
+              onClick={onOpenSmokeTests}
+              className="text-xs px-3 py-1.5 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg text-gray-400 hover:text-white transition-colors font-mono"
+              title="Developer tool — run smoke tests for all exercises"
+            >
+              🔥 Smoke Tests
+            </button>
           </div>
         </div>
       </div>

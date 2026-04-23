@@ -1,0 +1,100 @@
+# Exercise Checklist
+
+Every exercise added to this platform **must pass both smoke tests** before being merged.
+No exceptions. This ensures exercises accept _any_ correct solution and reject clearly wrong ones.
+
+---
+
+## Run the smoke tests (CLI)
+
+```bash
+cd server
+npm test
+```
+
+Expected output: `✅ All smoke tests passed — every exercise is bulletproof!`
+
+## Run the smoke tests (UI)
+
+Open the app in your browser → click **🔥 Smoke Tests** (top-right of the course select page).
+
+The dashboard shows ACCEPT + REJECT status for every exercise. Failing rows are highlighted red
+with expandable details. Use **Run Again** to re-run after making changes.
+
+---
+
+## Smoke test auto-discovery
+
+**No manual registration required.** The smoke test suite auto-discovers every exercise from
+`server/curriculum.js` by importing `javascriptCourse` and `expressCourse`. Adding an exercise
+to the curriculum automatically includes it in the next smoke test run.
+
+---
+
+## Adding a new exercise — required steps
+
+- [ ] Add the exercise object to `server/curriculum.js` (inside the correct course/chapter array)
+- [ ] Write a correct `solution` string
+- [ ] Write at least 2 `tests` — cover the happy path and at least one error/edge case
+- [ ] Run `npm test` from `server/` (or open the Smoke Tests UI) and confirm **both** checks pass:
+  - **ACCEPT** — the provided `solution` must pass all test cases
+  - **REJECT** — a broken stub (functions returning `undefined`) must fail at least one test case
+- [ ] Verify the exercise renders correctly in the UI (title, description, instructions, hints, initial code)
+- [ ] Update `ticket.md` — mark the ticket as Done once smoke tests are green
+
+---
+
+## Validating a ticket with smoke tests
+
+Smoke tests are the final gate before a ticket is considered done:
+
+1. Open `ticket.md` — fill in the exercise ID(s) being added/modified
+2. Run smoke tests: `cd server && npm test`
+3. All **52+ checks** must pass (number grows as exercises are added)
+4. Mark the `## Smoke Test Checklist` section in `ticket.md` as complete
+5. Done ✅
+
+---
+
+## Smoke test design rules
+
+| Rule | Why |
+|------|-----|
+| Every test must be deterministic | Avoid `Date.now()`, random values, or real timers |
+| Do not rely on actual elapsed time | `setTimeout` is mocked to fire immediately in the sandbox |
+| Use `new Promise(()=>{})` for "never resolves" in timeout tests | The mock fires all timers at once, so a long delay is not "slow" |
+| Express exercises must cover per-route middleware | The mock runs full handler chains — test that middleware actually blocks bad requests |
+| Async exercises must use `testMode: 'async'` and `await __requestAsync(...)` | The synchronous `__request` cannot catch Promise-based errors from `asyncHandler` |
+| `function` declarations in async exercises work fine | Student code always runs at the top level of the VM context — no IIFE wrapper |
+
+---
+
+## Infrastructure reference
+
+| File | Purpose |
+|------|---------|
+| `server/curriculum.js` | All course/exercise data, solutions, tests, and `MOCK_EXPRESS_SETUP` |
+| `server/utils/testRunner.js` | VM sandbox engine that runs student code and test snippets |
+| `server/test/smoke.test.js` | Smoke test suite (ACCEPT + REJECT for every exercise) |
+| `server/routes/adminRoutes.js` | `POST /api/admin/smoke-tests` — API powering the UI dashboard |
+| `client/src/pages/SmokeTests.jsx` | In-browser smoke test dashboard |
+
+### `MOCK_EXPRESS_SETUP` capabilities
+
+- `require('express')` → mock Express factory  
+- `app.use(fn)` → global middleware  
+- `app.use('/prefix', router)` → mount router with prefix  
+- `router.use('/prefix', subRouter)` → nest routers (supports `/api/v1/users` style paths)  
+- All HTTP verbs store **full** handler arrays (per-route middleware chains work)  
+- `__request(method, path, options)` → synchronous HTTP simulation  
+- `__requestAsync(method, path, options)` → async HTTP simulation (use for `asyncHandler` exercises)  
+- Error middleware (4-param) is skipped in normal flow and invoked on `next(err)` or thrown errors  
+
+---
+
+## Current exercise coverage
+
+| Course | Exercises |
+|--------|-----------|
+| JavaScript Mastery | js-1-1, js-1-2, js-1-3, js-2-1, js-2-2, js-2-3, js-2-4, js-3-1, js-3-2, js-3-3, js-4-1, js-4-2, js-4-3, js-5-1, js-5-2 |
+| Express.js Mastery | ex-1-1, ex-1-2, ex-1-3, ex-1-4, ex-2-1, ex-2-2, ex-2-3, ex-3-1, ex-3-2, ex-4-1, ex-4-2 |

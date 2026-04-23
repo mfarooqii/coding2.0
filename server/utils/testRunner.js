@@ -68,16 +68,12 @@ async function runTests(exercise, userCode) {
   }
 
   // ── Step 2: run student code ───────────────────────────────────────────────
+  // Always run synchronously so top-level function/class declarations are hoisted
+  // into the VM context and visible to test code. Async exercises still use async
+  // IIFEs for their *test* snippets (Step 3), but student code itself must be
+  // executed at top-level scope.
   try {
-    if (exercise.testMode === 'async') {
-      await vm.runInContext(
-        `(async function __student__() {\n${userCode}\n})()`,
-        context,
-        { timeout: 8000, filename: 'student.js' }
-      );
-    } else {
-      vm.runInContext(userCode, context, { timeout: 5000, filename: 'student.js' });
-    }
+    vm.runInContext(userCode, context, { timeout: 5000, filename: 'student.js' });
   } catch (e) {
     return {
       passed: false,
