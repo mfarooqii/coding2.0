@@ -3,6 +3,10 @@
 //  Designed to train developers to senior level
 // ============================================================
 
+// New chapters (11–14) live in their own files for maintainability.
+// They are merged into expressCourse at the bottom of this file.
+const { NEW_CHAPTERS: EXPRESS_NEW_CHAPTERS } = require('./curriculum/express');
+
 const MOCK_EXPRESS_SETUP = `
 const __routes = {};
 const __middleware = [];
@@ -4675,4 +4679,10 @@ setTimeout(() => {
   ]
 };
 
-module.exports = { javascriptCourse, expressCourse };
+// Merge new modular chapters into the express course
+const expressCourseWithNewChapters = {
+  ...expressCourse,
+  chapters: [...expressCourse.chapters, ...EXPRESS_NEW_CHAPTERS]
+};
+
+module.exports = { javascriptCourse, expressCourse: expressCourseWithNewChapters };
