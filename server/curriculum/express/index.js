@@ -19,8 +19,9 @@ const ch12 = require('./ch12-data-patterns');
 const ch13 = require('./ch13-event-driven');
 const ch14 = require('./ch14-advanced-middleware');
 const ch15 = require('./ch15-security-patterns');
+const ch16 = require('./ch16-error-handling-patterns');
 
-const NEW_CHAPTERS = [ch11, ch12, ch13, ch14, ch15];
+const NEW_CHAPTERS = [ch11, ch12, ch13, ch14, ch15, ch16];
 
 /**
  * Build the complete Express course by merging existing chapters with new ones.
@@ -31,7 +32,7 @@ function buildExpressCourse(existingChapters) {
   return {
     id: 'expressjs',
     title: 'Express.js Mastery',
-    description: 'Build production-grade Node.js servers. Master routing, middleware, REST APIs, authentication, and real-world patterns used at top companies.',
+    description: 'Build production-grade Node.js servers. Master routing, middleware, REST APIs, authentication, security, error handling, and real-world patterns used at top companies.',
     icon: '🚂',
     color: 'from-green-500 to-emerald-600',
     chapters: [...existingChapters, ...NEW_CHAPTERS]

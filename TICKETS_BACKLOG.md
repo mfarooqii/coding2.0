@@ -42,12 +42,12 @@
 
 ## Ticket 1 — Complete the Express.js Course
 
-**Status:** 🔶 In Progress (Ch1–Ch10 exist, gaps remain)
+**Status:** 🔶 In Progress (Ch1–Ch15 exist, Ch16 being added)
 **Type:** `exercises + content`
 **Pre-read:** [CODEBASE_GUIDE.md §4–§6](./CODEBASE_GUIDE.md) + [EXPRESS_COURSE_PLAN.md](./EXPRESS_COURSE_PLAN.md)
 
 ### Goal
-Round out the Express.js course to full senior-level coverage. Currently 10 chapters with ~37 exercises. The gaps are in REST API depth, SAML, testing, real-time, and database integration patterns.
+Round out the Express.js course to full senior-level coverage. Currently 15 chapters with ~90 exercises. The gaps are in REST API depth, SAML, testing, real-time, and database integration patterns. Ch16 (Error Handling & Logging) is being added.
 
 ### Current State (what exists)
 
@@ -63,6 +63,18 @@ Round out the Express.js course to full senior-level coverage. Currently 10 chap
 | Ch8 | express-ch8 | ex-8-1 to ex-8-4 | Node.js Internals |
 | Ch9 | express-ch9 | ex-9-1 to ex-9-3 | Architecture Patterns |
 | Ch10 | express-ch10 | ex-10-1 to ex-10-3 | OIDC Fundamentals |
+| Ch11 | express-ch11 | ex-11-1 to ex-11-3 | SAML Basics |
+| Ch12 | express-ch12 | ex-12-1 to ex-12-4 | Testing Express APIs |
+| Ch13 | express-ch13 | ex-13-1 to ex-13-3 | Real-Time with SSE & WebSockets |
+| Ch14 | express-ch14 | ex-14-1 to ex-14-6 | Advanced Middleware Patterns |
+| Ch15 | express-ch15 | ex-15-1 to ex-15-6 | Security Patterns |
+| Ch16 | express-ch16 | ex-16-1 to ex-16-6 | Error Handling & Logging Patterns |
+| Ch11 | express-ch11 | ex-11-1 to ex-11-3 | SAML Basics |
+| Ch12 | express-ch12 | ex-12-1 to ex-12-4 | Testing Express APIs |
+| Ch13 | express-ch13 | ex-13-1 to ex-13-3 | Real-Time with SSE & WebSockets |
+| Ch14 | express-ch14 | ex-14-1 to ex-14-6 | Advanced Middleware Patterns |
+| Ch15 | express-ch15 | ex-15-1 to ex-15-6 | Security Patterns |
+| Ch16 | express-ch16 | ex-16-1 to ex-16-6 | Error Handling & Logging Patterns |
 
 ### What's Missing
 
@@ -70,27 +82,45 @@ Round out the Express.js course to full senior-level coverage. Currently 10 chap
 - **DONE** `ex-3-3`: Nested resources (`GET /users/:userId/posts`)
 - **DONE** `ex-3-4`: Bulk operations (`POST /users/bulk`, `DELETE /users/bulk`)
 
-**Missing: Ch11 — SAML Basics** (required by original course brief)
+**DONE: Ch11 — SAML Basics** (required by original course brief)
 - `ex-11-1`: SAML assertion structure — parse a mock SAML XML response, extract NameID
 - `ex-11-2`: SP-initiated flow — build the redirect URL with SAMLRequest param (base64 deflate)
 - `ex-11-3`: SAML vs OIDC — implement both auth strategies on the same `/login` route, switchable via query param
 
-**Missing: Ch12 — Testing Express APIs**
+**DONE: Ch12 — Testing Express APIs**
 - `ex-12-1`: Unit testing a route handler — test handler functions in isolation with mock req/res
 - `ex-12-2`: Integration testing — mount a router against mock supertest-style helper, assert response shape
 - `ex-12-3`: Testing async middleware chains — mock next(), verify error propagation
 - `ex-12-4`: Mocking external services — stub a database call, test controller without side effects
 
-**Missing: Ch13 — Real-Time with SSE & WebSockets**
+**DONE: Ch13 — Real-Time with SSE & WebSockets**
 - `ex-13-1`: Server-Sent Events — implement `/events` endpoint using `res.write()` + `text/event-stream`
 - `ex-13-2`: WebSocket handshake — implement the upgrade logic manually (no library), return 101
 - `ex-13-3`: Broadcast pattern — manage a connected clients registry, push event to all
 
-**Missing: Ch14 — Database Integration Patterns**
-- `ex-14-1`: Connection pool — implement a mock DB pool with `acquire()` / `release()` / `query()` lifecycle
-- `ex-14-2`: Query builder pattern — build a fluent query builder: `.select().where().limit().build()` → SQL string
-- `ex-14-3`: Transaction pattern — implement `withTransaction(fn)` — begin, execute fn, commit or rollback on error
-- `ex-14-4`: Data mapper — map DB row `{first_name, last_name}` → domain model `{fullName}` and back
+**DONE: Ch14 — Advanced Middleware Patterns**
+- `ex-14-1`: Response caching middleware
+- `ex-14-2`: Schema-based input validation middleware
+- `ex-14-3`: Request deduplication middleware
+- `ex-14-4`: Conditional middleware factory
+- `ex-14-5`: Middleware composition (pipeline factory)
+- `ex-14-6`: Circuit breaker middleware
+
+**DONE: Ch15 — Security Patterns**
+- `ex-15-1`: CORS Configuration Middleware
+- `ex-15-2`: Helmet-Style Security Headers
+- `ex-15-3`: Rate Limiting Middleware
+- `ex-15-4`: Input Sanitization Middleware
+- `ex-15-5`: Content Security Policy Middleware
+- `ex-15-6`: Secure Cookie Configuration
+
+**DONE: Ch16 — Error Handling & Logging Patterns** (NEW)
+- `ex-16-1`: Custom Error Classes
+- `ex-16-2`: Async Error Handler Middleware
+- `ex-16-3`: Centralized Request Logger
+- `ex-16-4`: Request ID Tracking Middleware
+- `ex-16-5`: Error Monitoring & Reporting
+- `ex-16-6`: Graceful Shutdown Handler
 
 ### How to Implement
 
