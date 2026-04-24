@@ -1314,7 +1314,7 @@ After building it:
 
 ---
 
-## 📋 Exercises Index (to be implemented in curriculum.js)
+## 📋 Exercises Index
 
 | ID | Title | Part |
 |----|-------|------|
@@ -1330,8 +1330,19 @@ After building it:
 | ex-9-1 | Rate Limiting with Sliding Window | Part 9 |
 | ex-9-2 | Structured Logging Middleware | Part 9 |
 | ex-10-1 | Layered Architecture: Router → Service → Repository | Part 10 |
-
----
+| ex-11-1 | Unit Tests with Jest | Part 11 |
+| ex-11-2 | Integration Tests with Supertest | Part 11 |
+| ex-12-1 | SQL Query Builder | Part 12 |
+| ex-12-2 | Database Migrations | Part 12 |
+| ex-13-1 | Event Emitters | Part 13 |
+| ex-13-2 | Stream Processing | Part 13 |
+| ex-14-1 | Async Error Handling | Part 14 |
+| ex-15-1 | CORS Configuration | Part 15 |
+| ex-15-2 | Helmet-Style Security Headers | Part 15 |
+| ex-15-3 | Rate Limiting Middleware | Part 15 |
+| ex-15-4 | Input Sanitization | Part 15 |
+| ex-15-5 | Content Security Policy | Part 15 |
+| ex-15-6 | Secure Cookies | Part 15 |
 
 ## 🎓 Graduation Checklist
 

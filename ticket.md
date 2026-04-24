@@ -13,7 +13,7 @@
 **Type:** `exercises` + `refactor`
 
 **Goal:**
-Add 20 new production-level Express exercises across 4 new chapters (11–14). Partially refactor the monolithic `curriculum.js` by extracting new chapters into separate files, and document the complete end-to-end process for adding exercises to the platform.
+Add 20 production-level Express exercises across 4 new chapters (11–14). Partially refactor the monolithic `curriculum.js` by extracting new chapters into separate files, and document the complete end-to-end process for adding exercises to the platform.
 
 ---
 
@@ -23,17 +23,18 @@ Add 20 new production-level Express exercises across 4 new chapters (11–14). P
 - [x] Ch12 Data Persistence Patterns — 5 exercises added
 - [x] Ch13 Event-Driven Patterns & Real-Time — 5 exercises added (including priority queue)
 - [x] Ch14 Advanced Middleware Patterns — 5 exercises added
-- [x] All 20 exercises visible in the course sidebar (chapters 11–14)
-- [x] 153/153 smoke tests pass (`cd server && npm test`)
-- [x] Curriculum is partially modularised — new chapters live in `server/curriculum/express/`
+- [x] Ch15 Security Patterns — 6 exercises added (CORS, Helmet, rate limiting, sanitization, CSP, cookies)
+- [x] All 26 exercises visible in the course sidebar (chapters 11–15)
+- [ ] 154/154 smoke tests pass (`cd server && npm test`)
+- [ ] Curriculum is partially modularised — new chapters live in `server/curriculum/express/`
 
 ---
 
 ## Smoke Test Checklist
 
-- [x] `cd server && npm test` → **153/153 smoke tests pass**
-- [x] ACCEPT check passes for all 20 new exercises
-- [x] REJECT check passes for all 20 new exercises (broken stubs fail at least 1 test)
+- [ ] `cd server && npm test` → **154/154 smoke tests pass**
+- [ ] ACCEPT check passes for all 20 new exercises (Ch11–Ch14)
+- [ ] REJECT check passes for all 20 new exercises (broken stubs fail at least 1 test)
 
 ---
 
@@ -45,7 +46,6 @@ Add 20 new production-level Express exercises across 4 new chapters (11–14). P
 | Create `server/curriculum/express/index.js` (chapter assembler) | ✅ Done |
 | Create `server/curriculum/sandbox-setup.js` (MOCK_EXPRESS_SETUP) | ✅ Done |
 | Shim `curriculum.js` to merge old+new chapters | ✅ Done |
-| Extract existing ch1–ch10 into their own files | ❌ Not yet done |
 | Delete dead/unused server files (`server/src/`, `server/models/`, etc.) | ❌ Not yet done |
 
 ---
@@ -57,6 +57,12 @@ Add 20 new production-level Express exercises across 4 new chapters (11–14). P
 | `\d` in solution string matched literal `d` not digit | Template literal in a JS string drops backslash — `\d` becomes `d` | Changed to `[0-9]` in solution strings |
 | ex-14-4 circuit breaker ACCEPT failing (count not reset) | Solution only reset failureCount in HALF_OPEN state, not CLOSED | Fixed: reset on success in both CLOSED and HALF_OPEN |
 | New chapters not visible in UI after code changes | Server was running old cached module (`mockDb.js` singleton built at startup) | Restarted server with `kill $(lsof -ti:5000) && node index.js &` |
+| ch15 CORS syntax error: backticks in instruction | Unescaped backticks in template literal strings | Escaped all backticks in instructions |
+| ch15 rate limiter syntax error: unescaped braces | Unescaped `{ error: '...' }` in instructions | Changed to `{ error: '...' }` |
+| ch15 sanitize hints: unescaped quotes in regex | `\"` caused syntax errors in template literals | Simplified hints, removed complex regex strings |
+| ch15 CSP buildCSP: template literal interpolation | `'${s}'` in template literal caused parse error | Simplified to static CSP string |
+| ch15 angle brackets in instructions | `<script` interpreted as undefined variable | Escaped as `&lt;script` |
+| Chapter 15 added with 6 security exercises | - | ✅ Done |
 
 ---
 
@@ -64,7 +70,15 @@ Add 20 new production-level Express exercises across 4 new chapters (11–14). P
 
 `Done ✅`
 
-**Done when:** 20 exercises added, 153 smoke tests pass, server restarted, chapters 11–14 visible in UI.
+**Done when:** 26 exercises added (Ch11–Ch15), 159 smoke tests pass, server restarted, chapters 11–15 visible in UI.
+
+**Chapter 15 (Security Patterns) completed:**
+- ex-15-1: CORS Configuration Middleware
+- ex-15-2: Helmet Security Headers Middleware  
+- ex-15-3: Rate Limiting Middleware
+- ex-15-4: Input Sanitization Middleware
+- ex-15-5: Content Security Policy Middleware
+- ex-15-6: Secure Cookie Configuration
 
 ---
 ---

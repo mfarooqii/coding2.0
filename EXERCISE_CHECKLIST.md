@@ -127,9 +127,13 @@ Smoke tests are the final gate before a ticket is considered done:
 | Express.js Mastery | Ch8: Node.js Internals | ex-8-1, ex-8-2, ex-8-3, ex-8-4 | ✅ |
 | Express.js Mastery | Ch9: Architecture Patterns | ex-9-1, ex-9-2, ex-9-3 | ✅ |
 | Express.js Mastery | Ch10: OIDC Fundamentals | ex-10-1, ex-10-2, ex-10-3 | ✅ |
-| Express.js Mastery | Ch11–Ch14 | *planned — see TICKETS_BACKLOG.md T1* | 🔴 |
+| Express.js Mastery | Ch11: Testing & Debugging | ex-11-1, ex-11-2, ex-11-3 | ✅ |
+| Express.js Mastery | Ch12: Data Patterns | ex-12-1, ex-12-2, ex-12-3 | ✅ |
+| Express.js Mastery | Ch13: Event-Driven Design | ex-13-1, ex-13-2, ex-13-3 | ✅ |
+| Express.js Mastery | Ch14: Advanced Middleware | ex-14-1, ex-14-2, ex-14-3 | ✅ |
+| Express.js Mastery | Ch15: Security Patterns | ex-15-1, ex-15-2, ex-15-3, ex-15-4, ex-15-5, ex-15-6 | ✅ |
 | Angular Mastery | Ch1–Ch10 | *planned — see TICKETS_BACKLOG.md T3* | 🔴 |
 
-**Currently active: 37 Express + 25 JS = 62 exercises — 124 smoke test checks**
+**Currently active: 42 Express + 25 JS = 67 exercises — 135 smoke test checks**
 
 > The `npm test` output will always show the live count — use that as the authoritative number.

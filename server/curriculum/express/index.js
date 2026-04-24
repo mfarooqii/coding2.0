@@ -18,8 +18,9 @@ const ch11 = require('./ch11-testing');
 const ch12 = require('./ch12-data-patterns');
 const ch13 = require('./ch13-event-driven');
 const ch14 = require('./ch14-advanced-middleware');
+const ch15 = require('./ch15-security-patterns');
 
-const NEW_CHAPTERS = [ch11, ch12, ch13, ch14];
+const NEW_CHAPTERS = [ch11, ch12, ch13, ch14, ch15];
 
 /**
  * Build the complete Express course by merging existing chapters with new ones.

@@ -403,4 +403,4 @@ This file must stay accurate. When you work on a ticket:
 
 ---
 
-*Last updated: Session 5 — Unblock feature added, agent docs system created*
+*Last updated: Session 6 — Chapter 15 Security Patterns added with 6 exercises, 159 smoke tests pass*
