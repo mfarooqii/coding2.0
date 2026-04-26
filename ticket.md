@@ -1,63 +1,23 @@
-# 🎫 Current Ticket
+# Active Ticket
 
-> **How to use this file:** Update this file at the start of every ticket. It's your contract with yourself.
-> When smoke tests are green and all acceptance criteria are checked, you're done.
-> Commit this file with your changes so reviewers see what was intended.
+> Pick the next ticket from [TICKETS.md](./TICKETS.md). Paste it here. Mark done when `cd server && npm test` is green and all criteria checked.
 
 ---
 
 ## Ticket
 
-**Title:** Add Express Ch11–Ch14 (20 new exercises) + Curriculum Refactor
-
-**Type:** `exercises` + `refactor`
-
-**Goal:**
-Add 20 production-level Express exercises across 4 new chapters (11–14). Partially refactor the monolithic `curriculum.js` by extracting new chapters into separate files, and document the complete end-to-end process for adding exercises to the platform.
-
----
+**Title:** Curriculum Refactor — MD File Consolidation  
+**Type:** `refactor`  
+**Goal:** Replace 9 scattered MD files with 4 clean ones (AGENT.md, PROJECT.md, TICKETS.md, ticket.md)
 
 ## Acceptance Criteria
 
-- [x] Ch11 Testing & Debugging — 5 exercises added
-- [x] Ch12 Data Persistence Patterns — 5 exercises added
-- [x] Ch13 Event-Driven Patterns & Real-Time — 5 exercises added (including priority queue)
-- [x] Ch14 Advanced Middleware Patterns — 5 exercises added
-- [x] Ch15 Security Patterns — 6 exercises added (CORS, Helmet, rate limiting, sanitization, CSP, cookies)
-- [x] All 26 exercises visible in the course sidebar (chapters 11–15)
-- [ ] 154/154 smoke tests pass (`cd server && npm test`)
-- [ ] Curriculum is partially modularised — new chapters live in `server/curriculum/express/`
-
----
-
-## Smoke Test Checklist
-
-- [ ] `cd server && npm test` → **154/154 smoke tests pass**
-- [ ] ACCEPT check passes for all 20 new exercises (Ch11–Ch14)
-- [ ] REJECT check passes for all 20 new exercises (broken stubs fail at least 1 test)
-
----
-
-## Refactor Status
-
-| Task | Status |
-|------|--------|
-| Extract new chapters into `server/curriculum/express/ch11–14.js` | ✅ Done |
-| Create `server/curriculum/express/index.js` (chapter assembler) | ✅ Done |
-| Create `server/curriculum/sandbox-setup.js` (MOCK_EXPRESS_SETUP) | ✅ Done |
-| Shim `curriculum.js` to merge old+new chapters | ✅ Done |
-| Delete dead/unused server files (`server/src/`, `server/models/`, etc.) | ❌ Not yet done |
-
----
-
-## Debugging Log
-
-| What happened | Root cause | Fix applied |
-|---------------|-----------|-------------|
-| `\d` in solution string matched literal `d` not digit | Template literal in a JS string drops backslash — `\d` becomes `d` | Changed to `[0-9]` in solution strings |
-| ex-14-4 circuit breaker ACCEPT failing (count not reset) | Solution only reset failureCount in HALF_OPEN state, not CLOSED | Fixed: reset on success in both CLOSED and HALF_OPEN |
-| New chapters not visible in UI after code changes | Server was running old cached module (`mockDb.js` singleton built at startup) | Restarted server with `kill $(lsof -ti:5000) && node index.js &` |
-| ch15 CORS syntax error: backticks in instruction | Unescaped backticks in template literal strings | Escaped all backticks in instructions |
+- [x] `AGENT.md` — agent persona, startup ritual, file map
+- [x] `PROJECT.md` — architecture, add-course steps, add-exercise steps, validation pattern, pitfalls
+- [x] `TICKETS.md` — T1–T5 backlog with steps and acceptance criteria
+- [x] `ticket.md` — updated to current state
+- [ ] Old MD files deleted (AGENT_START_HERE, AGENT_TASKS, CODEBASE_GUIDE, TICKETS_BACKLOG, EXERCISE_CHECKLIST, EXPRESS_COURSE_PLAN, VALIDATION_SOLUTION, server/VALIDATION_SYSTEM)
+- [ ] `cd server && npm test` — smoke tests still green after cleanup
 | ch15 rate limiter syntax error: unescaped braces | Unescaped `{ error: '...' }` in instructions | Changed to `{ error: '...' }` |
 | ch15 sanitize hints: unescaped quotes in regex | `\"` caused syntax errors in template literals | Simplified hints, removed complex regex strings |
 | ch15 CSP buildCSP: template literal interpolation | `'${s}'` in template literal caused parse error | Simplified to static CSP string |
