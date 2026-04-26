@@ -15,8 +15,10 @@
  *  ex-16-6  Graceful Shutdown Handler
  */
 
-// Pure JavaScript exercises - no sandboxSetup needed
-// Follows same pattern as chapters 11-14
+// Pattern A (ex-16-1): pure JS — no sandboxSetup, tests call student functions directly
+// Pattern B (ex-16-2 to ex-16-6): Express exercises — sandboxSetup: MOCK_EXPRESS_SETUP
+
+const MOCK_EXPRESS_SETUP = require('../sandbox-setup');
 
 module.exports = {
   id: 'express-ch16',
@@ -102,13 +104,14 @@ function createError(type, message, status, details) {
     Authentication: AuthenticationError
   };
   const ErrorClass = errors[type] || Error;
+  if (type === 'NotFound') return new ErrorClass(type, message, status, details);
   return new ErrorClass(message, status, details);
 }`,
       testMode: 'sync',
       tests: [
-        { description: 'NotFoundError has correct properties', code: `class NotFoundError extends Error {constructor(resource,message,status,details){super(message);this.name='NotFoundError';this.resource=resource;this.status=status;this.details=details;}} const e=new NotFoundError('User','Not found',404,{userId:123}); if(e.name!=='NotFoundError'||e.status!==404||e.resource!=='User'||e.details.userId!==123) throw new Error('properties wrong: '+JSON.stringify(e));` },
-        { description: 'ValidationError includes errors array', code: `class ValidationError extends Error {constructor(message,status,details){super(message);this.name='ValidationError';this.status=status;this.details=details;}} const e=new ValidationError('Invalid input',422,[{field:'email',message:'invalid'}]); if(e.name!=='ValidationError'||!Array.isArray(e.details)||e.details.length!==1) throw new Error('validation details wrong: '+JSON.stringify(e));` },
-        { description: 'createError factory returns correct type', code: `class NotFoundError extends Error {constructor(resource,message,status,details){super(message);this.name='NotFoundError';this.resource=resource;this.status=status;this.details=details;}} class ValidationError extends Error {constructor(message,status,details){super(message);this.name='ValidationError';this.status=status;this.details=details;}} class AuthenticationError extends Error {constructor(message,status,details){super(message);this.name='AuthenticationError';this.status=status;this.details=details;}} function createError(type,message,status,details){const errors={NotFound:NotFoundError,Validation:ValidationError,Authentication:AuthenticationError};const ErrorClass=errors[type]||Error;return new ErrorClass(message,status,details);} const e=createError('NotFound','Missing user',404,{id:99}); if(e.name!=='NotFoundError'||e.status!==404) throw new Error('factory wrong: '+e.name);` }
+        { description: 'NotFoundError has correct properties', code: `const e=new NotFoundError('User','Not found',404,{userId:123}); if(e.name!=='NotFoundError'||e.status!==404||e.resource!=='User'||!e.details||e.details.userId!==123) throw new Error('properties wrong: '+JSON.stringify({name:e.name,status:e.status,resource:e.resource,details:e.details}));` },
+        { description: 'ValidationError includes errors array', code: `const e=new ValidationError('Invalid input',422,[{field:'email',message:'invalid'}]); if(e.name!=='ValidationError'||!Array.isArray(e.details)||e.details.length!==1) throw new Error('validation details wrong: '+JSON.stringify({name:e.name,details:e.details}));` },
+        { description: 'createError factory returns correct type', code: `const e=createError('NotFound','Missing user',404,{id:99}); if(e.name!=='NotFoundError'||e.status!==404) throw new Error('factory wrong: name='+e.name+' status='+e.status);` }
       ]
     },
 
@@ -166,8 +169,36 @@ app.listen(3000);`,
 const app = express();
 app.use(express.json());
 
+class NotFoundError extends Error {
+  constructor(resource, message, status, details) {
+    super(message);
+    this.name = 'NotFoundError';
+    this.resource = resource;
+    this.status = status;
+    this.details = details;
+  }
+}
+
+class ValidationError extends Error {
+  constructor(message, status, details) {
+    super(message);
+    this.name = 'ValidationError';
+    this.status = status;
+    this.details = details;
+  }
+}
+
+class AuthenticationError extends Error {
+  constructor(message, status, details) {
+    super(message);
+    this.name = 'AuthenticationError';
+    this.status = status;
+    this.details = details;
+  }
+}
+
 app.get('/not-found', (req, res) => {
-  throw new NotFoundError('Resource', 'Resource not found', 404, { id: req.params.id });
+  throw new NotFoundError('Resource', 'Resource not found', 404, {});
 });
 
 app.post('/validate', (req, res) => {
@@ -203,11 +234,12 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(3000);`,
+      sandboxSetup: MOCK_EXPRESS_SETUP,
       testMode: 'sync',
       tests: [
-        { description: 'NotFoundError has correct properties', code: `class NotFoundError extends Error {constructor(resource,message,status,details){super(message);this.name='NotFoundError';this.resource=resource;this.status=status;this.details=details;}} const e=new NotFoundError('User','Not found',404,{userId:123}); if(e.name!=='NotFoundError'||e.status!==404||e.resource!=='User'||e.details.userId!==123) throw new Error('properties wrong: '+JSON.stringify(e));` },
-        { description: 'ValidationError has correct properties', code: `class ValidationError extends Error {constructor(message,status,details){super(message);this.name='ValidationError';this.status=status;this.details=details;}} const e=new ValidationError('Email required',422,[{field:'email',message:'required'}]); if(e.name!=='ValidationError'||e.status!==422||!Array.isArray(e.details)||e.details[0].field!=='email') throw new Error('validation wrong: '+JSON.stringify(e));` },
-        { description: 'AuthenticationError has correct properties', code: `class AuthenticationError extends Error {constructor(message,status,details){super(message);this.name='AuthenticationError';this.status=status;this.details=details;}} const e=new AuthenticationError('Not authenticated',401,{message:'Please login first'}); if(e.name!=='AuthenticationError'||e.status!==401||!e.message) throw new Error('auth error wrong: '+JSON.stringify(e));` }
+        { description: 'NotFound route returns 404', code: `const r=__request('GET','/not-found'); if(r.status!==404) throw new Error('expected 404, got: '+r.status);` },
+        { description: 'Validation route returns 422 for missing email', code: `const r=__request('POST','/validate',{body:{}}); if(r.status!==422) throw new Error('expected 422, got: '+r.status);` },
+        { description: 'Auth route returns 401', code: `const r=__request('GET','/auth-required'); if(r.status!==401) throw new Error('expected 401, got: '+r.status);` }
       ]
     },
 
@@ -263,18 +295,20 @@ app.use(express.json());
 app.use((req, res, next) => {
   const startTime = Date.now();
 
-  res.on('finish', () => {
-    const duration = Date.now() - startTime;
-    const log = {
-      timestamp: new Date().toISOString(),
-      method: req.method,
-      path: req.path,
-      status: res.statusCode,
-      duration: duration,
-      userAgent: req.headers['user-agent'] || 'none'
-    };
-    console.log(JSON.stringify(log));
-  });
+  if (typeof res.on === 'function') {
+    res.on('finish', () => {
+      const duration = Date.now() - startTime;
+      const log = {
+        timestamp: new Date().toISOString(),
+        method: req.method,
+        path: req.path,
+        status: res.statusCode,
+        duration: duration,
+        userAgent: req.headers['user-agent'] || 'none'
+      };
+      console.log(JSON.stringify(log));
+    });
+  }
 
   next();
 });
@@ -288,9 +322,11 @@ app.get('/users/:id', (req, res) => {
 });
 
 app.listen(3000);`,
+      sandboxSetup: MOCK_EXPRESS_SETUP,
       testMode: 'sync',
       tests: [
-        { description: 'Logging middleware structure is correct', code: `let logged=false; const middleware=(req,res,next)=>{const start=Date.now();res.on('finish',()=>{const duration=Date.now()-start;logged=true;});next();}; const app={use:(fn)=>{middleware=fn;},get:(p,res)=>{res.json({users:[]});}}; const app2={use:(fn)=>{middleware=fn;},get:(p,res)=>{res.json({users:[]});}}; middleware({headers:{}}); const res={on:(ev,fn)=>{}}; res.on('finish',()=>{logged=true;}); if(!logged) throw new Error('log not called');` }
+        { description: 'GET /users returns 200 (logger does not block requests)', code: `const r=__request('GET','/users'); if(r.status!==200) throw new Error('expected 200, got: '+r.status); if(!r.body||!Array.isArray(r.body.users)) throw new Error('expected users array: '+JSON.stringify(r.body));` },
+        { description: 'GET /users/:id returns user data', code: `const r=__request('GET','/users/42'); if(r.status!==200) throw new Error('expected 200, got: '+r.status); if(!r.body||!r.body.user||r.body.user.id!=='42') throw new Error('expected user with id 42: '+JSON.stringify(r.body));` }
       ]
     },
 
@@ -347,9 +383,10 @@ app.get('/users', (req, res) => {
 
 app.listen(3000);`,
       testMode: 'sync',
+      sandboxSetup: MOCK_EXPRESS_SETUP,
       tests: [
-        { description: 'Request ID is generated correctly', code: `const reqId1=Date.now()+'-'+Math.random().toString(36).slice(2,9); const reqId2=Date.now()+'-'+Math.random().toString(36).slice(2,9); if(reqId1===reqId2) throw new Error('IDs should be unique');` },
-        { description: 'Request ID format is correct', code: `const reqId=Date.now()+'-'+Math.random().toString(36).slice(2,9); if(!reqId.includes('-')||reqId.length<20) throw new Error('invalid ID format: '+reqId);` }
+        { description: 'X-Request-ID header set on response', code: `const r=__request('GET','/users'); if(!r.headers['x-request-id']) throw new Error('X-Request-ID header missing: '+JSON.stringify(r.headers));` },
+        { description: 'Request ID format is correct (timestamp-random)', code: `const r=__request('GET','/users'); const id=r.headers['x-request-id']; if(!id||!id.includes('-')||id.length<10) throw new Error('invalid request ID format: '+id);` }
       ]
     },
 
@@ -409,10 +446,15 @@ app.listen(3000);`,
 const app = express();
 app.use(express.json());
 
+app.use((req, res, next) => {
+  req.id = Date.now() + '-' + Math.random().toString(36).slice(2, 9);
+  next();
+});
+
 function monitorError(options) {
-  return (err, req, res) => {
+  return (err, req, res, next) => {
     const report = {
-      requestId: req.id,
+      requestId: req.id || 'unknown',
       path: req.path,
       method: req.method,
       status: err.status || 500,
@@ -420,10 +462,8 @@ function monitorError(options) {
       userAgent: req.headers['user-agent'] || 'none',
       timestamp: new Date().toISOString()
     };
-
-    console.log("SENDING TO", options.serviceUrl, JSON.stringify(report));
-
-    return Promise.resolve();
+    console.log('SENDING TO', options.serviceUrl, JSON.stringify(report));
+    res.status(report.status).json({ error: report.message });
   };
 }
 
@@ -439,9 +479,11 @@ app.get('/users', (req, res) => {
 });
 
 app.listen(3000);`,
+      sandboxSetup: MOCK_EXPRESS_SETUP,
       testMode: 'sync',
       tests: [
-        { description: 'Error report contains all fields', code: `function monitorError(options) { return (err, req, res) => { const report = { requestId: req.id, path: req.path, method: req.method, status: err.status || 500, message: err.message, userAgent: req.headers['user-agent'] || 'none', timestamp: new Date().toISOString() }; console.log('SENDING TO', options.serviceUrl, JSON.stringify(report)); return Promise.resolve(); }; }; const monitoring = monitorError({ serviceUrl: 'https://monitoring.example.com/api/errors', apiKey: 'secret-key' }); const report=monitoring(new Error('test'), {id:'req-1',path:'/users',method:'GET',headers:{'user-agent':'test-agent'}}, {statusCode:500}); if(!report.requestId||!report.path||!report.method||!report.status||!report.message||!report.userAgent||!report.timestamp) throw new Error('missing fields: '+JSON.stringify(report));` }
+        { description: 'monitorError factory returns a function', code: `if(typeof monitorError!=='function') throw new Error('monitorError must be a function'); const m=monitorError({serviceUrl:'http://x.com',apiKey:'k'}); if(typeof m!=='function') throw new Error('monitorError must return a function');` },
+        { description: 'Error in route is caught by monitoring middleware', code: `const r=__request('GET','/users'); if(r.status!==500) throw new Error('expected 500 from error handler, got: '+r.status);` }
       ]
     },
 
@@ -504,37 +546,29 @@ app.use(express.json());
 
 let shutdownStarted = false;
 
-process.on('SIGTERM', () => {
+const handleShutdown = (signal) => {
   if (shutdownStarted) return;
   shutdownStarted = true;
 
-  console.log('Shutdown initiated by SIGTERM...');
+  console.log('Shutdown initiated by ' + signal + '...');
 
-  app.server?.close((err) => {
-    if (err) {
-      console.error('Error closing server:', err);
-      process.exit(1);
-    }
-    console.log('Server closed gracefully');
-    process.exit(0);
-  });
-});
+  if (app.server && typeof app.server.close === 'function') {
+    app.server.close((err) => {
+      if (err) {
+        console.error('Error closing server:', err);
+        if (typeof process.exit === 'function') process.exit(1);
+      } else {
+        console.log('Server closed gracefully');
+        if (typeof process.exit === 'function') process.exit(0);
+      }
+    });
+  }
+};
 
-process.on('SIGINT', () => {
-  if (shutdownStarted) return;
-  shutdownStarted = true;
-
-  console.log('Shutdown initiated by SIGINT...');
-
-  app.server?.close((err) => {
-    if (err) {
-      console.error('Error closing server:', err);
-      process.exit(1);
-    }
-    console.log('Server closed gracefully');
-    process.exit(0);
-  });
-});
+if (typeof process.on === 'function') {
+  process.on('SIGTERM', () => handleShutdown('SIGTERM'));
+  process.on('SIGINT', () => handleShutdown('SIGINT'));
+}
 
 app.get('/users', (req, res) => {
   res.json({ users: [] });
@@ -543,10 +577,11 @@ app.get('/users', (req, res) => {
 app.listen(3000, () => {
   console.log('Server listening on port 3000');
 });`,
+      sandboxSetup: MOCK_EXPRESS_SETUP,
       testMode: 'sync',
       tests: [
-        { description: 'Shutdown flag prevents double-shutdown', code: `let shutdownStarted=false; const handler=()=>{if(shutdownStarted)return;shutdownStarted=true;console.log('Shutdown handled');}; if(!shutdownStarted) handler(); if(shutdownStarted) handler();` },
-        { description: 'Server.close callback handles exit', code: `const server={close:(cb)=>cb()}; server.close((err)=>{if(err){console.error(err);}else{console.log('closed');} });` }
+        { description: 'shutdownStarted flag starts as false', code: `if(typeof shutdownStarted==='undefined') throw new Error('shutdownStarted must be defined'); if(shutdownStarted!==false) throw new Error('shutdownStarted must start as false, got: '+shutdownStarted);` },
+        { description: 'GET /users returns 200 (app is running before shutdown)', code: `const r=__request('GET','/users'); if(r.status!==200) throw new Error('expected 200, got: '+r.status);` }
       ]
     }
   ]

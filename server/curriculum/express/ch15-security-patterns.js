@@ -59,18 +59,15 @@ app.use((req, res, next) => {
   const whitelist = ['https://example.com', 'https://trusted.com'];
   
   if (req.headers.origin && whitelist.includes(req.headers.origin)) {
-    res.headers['Access-Control-Allow-Origin'] = req.headers.origin;
-    res.headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, DELETE, OPTIONS';
-    res.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization';
-    res.headers['Access-Control-Allow-Credentials'] = 'true';
-    res.headers['Vary'] = 'Origin';
+    res.set('Access-Control-Allow-Origin', req.headers.origin);
+    res.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    next();
+  } else if (req.headers.origin) {
+    return res.status(403).json({ error: 'CORS origin not allowed' });
   } else {
-    res.status = 403;
-    res.body = 'CORS origin not allowed';
-    return;
+    next();
   }
-  
-  next();
 });
 
 app.get('/api/data', (req, res) => {
@@ -81,8 +78,8 @@ app.listen(3000);`,
       testMode: 'sync',
       sandboxSetup: MOCK_EXPRESS_SETUP,
       tests: [
-        { description: 'Allowlisted origin receives CORS headers', code: `const express=require('express');const http=require('http');const r=express(); r.use((req,res,next)=>{const w=['https://example.com']; if(req.headers.origin&&w.includes(req.headers.origin)){res.headers['Access-Control-Allow-Origin']=req.headers.origin;next();}else{res.status=403;res.body='not allowed';return;} next=()=>next();}); r.get('/api',()=>res.json({})); const w=r.listen(3001); http.get('http://localhost:3001/api',{headers:{Origin:'https://example.com'}},res=>{if(res.headers['access-control-allow-origin']!=='https://example.com')throw new Error('CORS header wrong'); w.close();})` },
-        { description: 'Non-allowlisted origin returns 403', code: `const express=require('express');const http=require('http');const r=express(); r.use((req,res,next)=>{const w=['https://example.com']; if(req.headers.origin&&w.includes(req.headers.origin)){res.headers['Access-Control-Allow-Origin']=req.headers.origin;next();}else{res.status=403;res.body='not allowed';return;} next=()=>next();}); r.get('/api',()=>res.json({})); const w=r.listen(3002); http.get('http://localhost:3002/api',{headers:{Origin:'https://evil.com'}},res=>{if(res.statusCode!==403)throw new Error('should be 403'); w.close();})` }
+        { description: 'Allowlisted origin receives CORS headers', code: `const r=__request('GET','/api/data',{headers:{origin:'https://example.com'}}); if(r.headers['access-control-allow-origin']!=='https://example.com') throw new Error('CORS header missing, got: '+JSON.stringify(r.headers));` },
+        { description: 'Non-allowlisted origin returns 403', code: `const r=__request('GET','/api/data',{headers:{origin:'https://evil.com'}}); if(r.status!==403) throw new Error('expected 403 for bad origin, got: '+r.status);` }
       ]
     },
 
@@ -141,7 +138,7 @@ app.listen(3000);`,
       testMode: 'sync',
       sandboxSetup: MOCK_EXPRESS_SETUP,
       tests: [
-        { description: 'Security headers set correctly', code: `const express=require('express');const http=require('http');const r=express(); r.use((req,res,next)=>{res.set('X-Frame-Options','DENY');res.set('X-XSS-Protection','1;mode=block');res.set('Content-Security-Policy',"default-src 'self'");next();}); r.get('/api',()=>res.json({})); const w=r.listen(3001); http.get('http://localhost:3001/api',res=>{if(res.headers['x-frame-options']!=='DENY'||res.headers['x-xss-protection']!=='1;mode=block')throw new Error('headers wrong'); w.close();})` }
+        { description: 'Security headers set correctly', code: `const r=__request('GET','/api/data'); if(r.headers['x-frame-options']!=='DENY') throw new Error('X-Frame-Options wrong: '+r.headers['x-frame-options']); if(!r.headers['content-security-policy']) throw new Error('CSP header missing');` }
       ]
     },
 
@@ -184,7 +181,7 @@ const rateLimitStore = {};
 app.use((req, res, next) => {
   const ip = req.ip;
   const max = 100;
-  const windowMs = 3600 * 1000; // 1 hour
+  const windowMs = 3600 * 1000;
   
   if (!rateLimitStore[ip]) {
     rateLimitStore[ip] = { count: 0, resetAt: Date.now() + windowMs };
@@ -193,27 +190,22 @@ app.use((req, res, next) => {
   const store = rateLimitStore[ip];
   const now = Date.now();
   
-  // Reset if window expired
   if (now >= store.resetAt) {
     store.count = 0;
     store.resetAt = now + windowMs;
   }
   
+  res.set('X-RateLimit-Limit', String(max));
+  
   if (store.count >= max) {
-    res.status = 429;
-    res.body = { error: 'Too many requests' };
-    res.headers['Retry-After'] = Math.ceil((store.resetAt - now) / 1000);
-    res.headers['X-RateLimit-Limit'] = max;
-    res.headers['X-RateLimit-Remaining'] = 0;
-    res.headers['X-RateLimit-Reset'] = Math.ceil(store.resetAt / 1000);
-    return;
+    res.set('X-RateLimit-Remaining', '0');
+    res.set('Retry-After', String(Math.ceil((store.resetAt - now) / 1000)));
+    return res.status(429).json({ error: 'Too many requests' });
   }
   
   store.count++;
-  
-  res.headers['X-RateLimit-Limit'] = max;
-  res.headers['X-RateLimit-Remaining'] = Math.max(0, max - store.count);
-  res.headers['X-RateLimit-Reset'] = Math.ceil(store.resetAt / 1000);
+  res.set('X-RateLimit-Remaining', String(Math.max(0, max - store.count)));
+  res.set('X-RateLimit-Reset', String(Math.ceil(store.resetAt / 1000)));
   
   next();
 });
@@ -226,7 +218,8 @@ app.listen(3000);`,
       testMode: 'sync',
       sandboxSetup: MOCK_EXPRESS_SETUP,
       tests: [
-        { description: 'Rate limit headers present on responses', code: `const express=require('express');const http=require('http');const r=express(); r.use((req,res,next)=>{const store={};if(!store[req.ip])store[req.ip]={count:0,resetAt:Date.now()+3600000};store[req.ip].count++;res.headers['X-RateLimit-Limit']='100';res.headers['X-RateLimit-Remaining']=Math.max(0,100-store[req.ip].count);next();}); r.get('/api',()=>res.json({})); const w=r.listen(3001); http.get('http://localhost:3001/api',res=>{if(!res.headers['x-ratelimit-limit']||!res.headers['x-ratelimit-remaining'])throw new Error('headers missing'); w.close();})` }
+        { description: 'Rate limit headers present on responses', code: `const r=__request('GET','/api/data'); if(!r.headers['x-ratelimit-limit']||!r.headers['x-ratelimit-remaining']) throw new Error('rate limit headers missing: '+JSON.stringify(r.headers));` },
+        { description: 'Rate limit exceeded returns 429', code: `const ip='10.0.0.1'; for(let i=0;i<101;i++) __request('GET','/api/data',{headers:{'x-forwarded-for':ip}}); const r=__request('GET','/api/data',{headers:{'x-forwarded-for':ip}}); if(r.status!==429) throw new Error('expected 429 after limit, got: '+r.status);` }
       ]
     },
 
@@ -294,7 +287,7 @@ app.use((req, res, next) => {
   next();
 });
 
-app.get('/api/data', (req, res) => {
+app.post('/api/data', (req, res) => {
   res.json({ data: req.body || req.query });
 });
 
@@ -302,7 +295,7 @@ app.listen(3000);`,
       testMode: 'sync',
       sandboxSetup: MOCK_EXPRESS_SETUP,
       tests: [
-        { description: 'XSS payloads sanitized', code: `const express=require('express');const http=require('http');const sanitize=(s)=>s.replace(/on\\w+="[^"]*"/gi,'');const r=express(); r.use((req,res,next)=>{req.body=sanitize(req.body);next();}); r.get('/api',()=>res.json({data:req.body})); http.post('http://localhost:3001/api',JSON.stringify({name:'<script>xss</script>'}),{headers:{'Content-Type':'application/json'}},res=>{const d=JSON.parse(res.body);if(d.data.name.includes('<script>'))throw new Error('not sanitized');})` }
+        { description: 'XSS payloads sanitized', code: `const r=__request('POST','/api/data',{body:{name:'<script>alert("xss")</script>'}}); if(!r.body||!r.body.data||typeof r.body.data.name!=='string') throw new Error('unexpected response: '+JSON.stringify(r.body)); if(r.body.data.name.includes('<script>')) throw new Error('script tag not sanitized: '+r.body.data.name);` }
       ]
     },
 
@@ -351,7 +344,7 @@ const csp = [
 ].join('; ');
 
 app.use((req, res, next) => {
-  res.setHeader('Content-Security-Policy', csp);
+  res.set('Content-Security-Policy', csp);
   
   next();
 });
@@ -364,7 +357,7 @@ app.listen(3000);`,
       testMode: 'sync',
       sandboxSetup: MOCK_EXPRESS_SETUP,
       tests: [
-        { description: 'CSP header set correctly', code: `const express=require('express');const http=require('http');const csp="default-src 'self';img-src 'self' data: https:;script-src 'self';style-src 'self' 'unsafe-inline' https:;font-src 'self' https:;connect-src 'self' https: http:;frame-ancestors 'none';upgrade-insecure-requests";const r=express(); r.use((req,res,next)=>{res.setHeader('Content-Security-Policy',csp);next();}); r.get('/api',()=>res.json({})); const w=r.listen(3001); http.get('http://localhost:3001/api',res=>{if(!res.headers['content-security-policy'].includes('default-src self'))throw new Error('CSP wrong'); w.close();})` }
+        { description: 'CSP header set correctly', code: `const r=__request('GET','/api/data'); if(!r.headers['content-security-policy']) throw new Error('CSP header missing: '+JSON.stringify(r.headers)); if(!r.headers['content-security-policy'].includes("default-src")) throw new Error('CSP missing default-src: '+r.headers['content-security-policy']);` }
       ]
     },
 
@@ -425,7 +418,8 @@ app.listen(3000);`,
       testMode: 'sync',
       sandboxSetup: MOCK_EXPRESS_SETUP,
       tests: [
-        { description: 'Secure cookie configuration defined', code: `const secureCookieDefaults={httpOnly:true,secure:true,sameSite:'Lax',path:'/',maxAge:7*24*60*60*1000};const r=express(); r.use((req,res,next)=>{next();}); r.get('/api/session',()=>res.json({message:'Session cookie configured'})); const w=r.listen(3001); http.get('http://localhost:3001/api/session',res=>{if(res.statusCode!==200)throw new Error('status wrong'); w.close();})` }
+        { description: 'Secure cookie defaults object has correct properties', code: `if(typeof secureCookieDefaults==='undefined') throw new Error('secureCookieDefaults not defined'); if(!secureCookieDefaults.httpOnly||!secureCookieDefaults.secure||!secureCookieDefaults.sameSite||!secureCookieDefaults.path) throw new Error('missing cookie properties: '+JSON.stringify(secureCookieDefaults));` },
+        { description: 'Session route returns 200', code: `const r=__request('GET','/api/session'); if(r.status!==200) throw new Error('expected 200, got: '+r.status);` }
       ]
     }
   ]
