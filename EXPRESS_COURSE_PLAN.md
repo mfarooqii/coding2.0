@@ -1353,3 +1353,19 @@ Before you call yourself a senior Node.js/Express developer, you should be able 
 
 *"You don't rise to the level of your goals, you fall to the level of your systems."
 Build the systems. Do the reps. The rest follows.*
+## Senior Level Exercises
+
+### Exercise 1: Advanced Routing and Middleware Integration
+Implement advanced routing patterns by creating a flexible middleware system that supports authentication, logging, and error handling. Use Express Router to modularize routes.
+
+### Exercise 2: Dynamic Template Engine Implementation
+Integrate a dynamic template engine (like EJS or Pug) into your Express application. Render HTML templates dynamically based on API data, ensuring proper escaping of user inputs.
+
+### Exercise 3: RESTful API with Rate Limiting and Error Handling
+Develop a robust RESTful API in Express that includes rate limiting to prevent abuse and implements comprehensive error handling for various HTTP status codes.
+
+### Exercise 4: Security Enhancements in Express Applications
+Secure your application by implementing CSRF protection, setting up CORS policies, and sanitizing user inputs. Provide examples demonstrating how to defend against common vulnerabilities.
+
+### Exercise 5: Performance Optimization Techniques
+Optimize your Express app’s performance by integrating caching strategies, load balancing mechanisms, and profiling tools. Demonstrate improvements in response times under simulated high traffic.
