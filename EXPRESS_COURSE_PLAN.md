@@ -1369,3 +1369,21 @@ Secure your application by implementing CSRF protection, setting up CORS policie
 
 ### Exercise 5: Performance Optimization Techniques
 Optimize your Express app’s performance by integrating caching strategies, load balancing mechanisms, and profiling tools. Demonstrate improvements in response times under simulated high traffic.
+### 7.6 — Senior Challenge: Distributed Systems & Resilience
+
+> After building basic services, you need to understand how they survive failure and scale horizontally. These challenges require thinking about system-wide behaviour.
+
+**Senior Exercise A: Implementing a Circuit Breaker Pattern (Resilience)**
+In Express applications that rely on external microservices (e.g., a Payment Service or User Service), failures are inevitable. Implement the Circuit Breaker pattern using an npm package like `opos` or custom logic. The goal is to prevent cascading failures by "failing fast" when downstream services repeatedly time out, allowing them time to recover. Design your Express service wrapper to open, close, and half-open based on failure rates.
+
+**Senior Exercise B: Distributed Rate Limiting with Redis (Scaling)**
+A single rate limiter doesn't work in a multi-instance cluster. Implement a globally distributed rate limit for critical endpoints (e.g., login attempts). Use Redis `INCR` commands combined with an expiry window (`EXPIRE`) to enforce limits across all instances of your Express application, ensuring consistent throttling behavior regardless of which server handles the request.
+
+**Senior Exercise C: Event-Driven Architecture Integration (Decoupling)**
+Instead of handling long-running tasks synchronously in a single HTTP request handler, design a system where an incoming API call (e.g., "Create Order") publishes a message to a message broker (Kafka/RabbitMQ). Implement the Express endpoint only for validation and publishing, then create separate worker processes that consume this event and perform heavy processing (inventory deduction, payment processing, email generation) asynchronously.
+
+**Senior Exercise D: Zero Downtime Deployment Strategy (Operations)**
+Simulate an environment where your service must be updated without interruption. Modify your Express server to listen for specific OS signals (`SIGTERM`, `SIGINT`) to initiate a "graceful shutdown." Implement multiple health check endpoints (`/live` and `/ready`). Configure the server so that it only stops accepting new connections after all in-flight requests have completed processing, allowing load balancers to drain traffic correctly.
+
+**Senior Exercise E: End-to-End Distributed Tracing (Observability)**
+In a microservice environment, tracking a single request's journey is impossible with simple logs. Implement a distributed tracing solution using OpenTelemetry or similar. Modify your Express middleware to generate and propagate a unique `traceId` through HTTP headers across multiple internal service calls. Log the span start/end times at each hop to visualize latency bottlenecks in production-grade monitoring tools like Jaeger.
